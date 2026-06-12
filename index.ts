@@ -2,6 +2,7 @@ import type { LoicaExtension } from "~/extensions/sdk";
 import { LOICA_EXTENSION_API_VERSION, SlideIcon } from "~/extensions/sdk";
 import { generatePresentationContent } from "./template";
 import { PresentBanner, openPresentWindow, presentHref } from "./EditorBanner";
+import { PresentationEditor } from "./PresentationEditor";
 
 /**
  * Presentations extension — markdown docs with `type: presentation`
@@ -22,6 +23,7 @@ export const presentationsExtension: LoicaExtension = {
     generateContent: generatePresentationContent,
   },
   rowIcon: SlideIcon,
+  EditorView: PresentationEditor,
   EditorBanner: PresentBanner,
   getDocMenuItems: ({ document, isShared }) => [
     {

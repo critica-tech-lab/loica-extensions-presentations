@@ -21,6 +21,7 @@ installable" — they live in-repo and ship in the bundle.
 | npm dependency | `reveal.js` (tested with `reveal.js@6`). Provides the deck engine + theme CSS imported as `reveal.js/theme/*.css?url`. |
 | Bundler | Vite (the `?url` CSS imports and the `import("reveal.js")` dynamic import rely on it). |
 | **Frontmatter-preserving editor** | **The doc type is detected from `type: presentation` YAML frontmatter. The editor MUST round-trip that frontmatter unchanged.** See the known issue below. |
+| Host editor internals (for the split editor) | The `EditorView` reuses `~/components/ProseMirrorEditor`, `~/components/PMToolbar`, `~/lib/DocumentContext`, and `~/components/editor/types`, and relies on the host's `---` → horizontal-rule input rule for slide breaks. Lazy-loaded to avoid a registry init cycle. |
 
 ### 🚨 Known incompatibility: the ProseMirror editor eats frontmatter
 
@@ -61,6 +62,7 @@ preserves frontmatter, presentations will not activate.
 
 - **Doc type** `presentation` (`docType: "presentation"`, extension id `presentations`).
 - **Template** — "Presentation" entry in the New menu; seeds a starter deck.
+- **Split editor** (`EditorView`) — the collaborative ProseMirror editor + toolbar on the left, a live themed slide preview on the right; `---` renders as labeled "◆ Slide N" breaks.
 - **Editor banner** — a "Present" pill above the editor for presentation docs.
 - **Doc menu item** — "Present" in the ⋯ menu.
 - **Present mode** — route `w/doc/:id/present` rendering the reveal.js deck
@@ -74,7 +76,9 @@ preserves frontmatter, presentations will not activate.
 
 | File | Role |
 |---|---|
-| `index.ts` | Client extension (`presentationsExtension`): id, docType, template, banner, menu items. |
+| `index.ts` | Client extension (`presentationsExtension`): id, docType, template, banner, menu items, split `EditorView`. |
+| `PresentationEditor.tsx` | Thin lazy wrapper for the split editor (breaks the registry init cycle). |
+| `PresentationEditorImpl.tsx` | The split editing surface: PM editor + toolbar + live themed slide preview. |
 | `index.server.ts` | Server extension (`presentationsServerExtension`): spreads `index.ts` + adds the PDF exporter. |
 | `routes.ts` | `presentationsRoutes` — the `w/doc/:id/present` route. |
 | `present.tsx` | Present-mode route module (loader + `PresentView`). |

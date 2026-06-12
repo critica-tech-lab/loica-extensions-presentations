@@ -66,7 +66,7 @@ interface ParsedSlide {
 const SLIDE_ATTR_RE = /^\s*<!--\s*\.slide:\s*([^>]*?)\s*-->\s*\r?\n?/;
 const NOTE_RE = /\r?\n\s*Note:\s*\r?\n([\s\S]*)$/;
 
-function parseSlide(md: string): ParsedSlide {
+export function parseSlide(md: string): ParsedSlide {
   let body = md;
   let attrs = "";
 
@@ -91,7 +91,7 @@ function parseSlide(md: string): ParsedSlide {
  *   `---`  on its own line → new horizontal slide
  *   `----` on its own line → vertical sub-slide
  */
-function splitSlides(raw: string): string[][] {
+export function splitSlides(raw: string): string[][] {
   const body = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
   const lines = body.split(/\r?\n/);
   const sections: { kind: "h" | "v"; text: string[] }[] = [{ kind: "h", text: [] }];
