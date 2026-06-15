@@ -6,6 +6,7 @@ import type { EditorApi } from "~/lib/DocumentContext";
 import type { PMActiveState } from "~/components/editor/types";
 import type { ExtensionEditorViewProps } from "~/extensions/types";
 import { splitSlides, parseSlide } from "./PresentView";
+import { publishSlideMarkdown, clearSlideMarkdown } from "./slideStore";
 import slideThemeUrl from "./slide-theme-loica.css?url";
 
 // Slide separators in the editor: render the `---` <hr> as a labeled, dashed
@@ -91,8 +92,17 @@ export function PresentationEditorImpl({
 
   const refresh = useCallback(() => {
     const md = apiRef.current?.getMarkdown?.();
-    if (typeof md === "string") setMarkdown(md);
-  }, []);
+    if (typeof md === "string") {
+      setMarkdown(md);
+      // Publish the live markdown so the "Present · N slides" banner (a separate
+      // host-rendered component) can count slides from real content instead of
+      // the host's empty `document.content`.
+      if (docId) publishSlideMarkdown(docId, md);
+    }
+  }, [docId]);
+
+  // Forget this doc's published markdown when the editor unmounts.
+  useEffect(() => () => { if (docId) clearSlideMarkdown(docId); }, [docId]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
