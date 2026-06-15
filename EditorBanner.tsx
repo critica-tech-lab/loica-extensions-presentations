@@ -1,4 +1,6 @@
+import { useSyncExternalStore } from "react";
 import type { ExtensionEditorBannerProps } from "~/extensions/sdk";
+import { subscribeSlides, getSlideMarkdown } from "./slideStore";
 
 /** Count slides in a presentation's markdown — same split rules as PresentView. */
 function countSlides(content: string): number {
@@ -45,7 +47,15 @@ export function presentHref({ document, isShared }: ExtensionEditorBannerProps):
  * — host renders this for any doc with `type: presentation`.
  */
 export function PresentBanner({ document, isShared }: ExtensionEditorBannerProps) {
-  const n = countSlides(document.content);
+  // The host's `document.content` is empty until the first edit (Yjs sync), so
+  // prefer the editor's live markdown published to the shared store. Falls back
+  // to `document.content` before the editor has published / during SSR.
+  const liveMarkdown = useSyncExternalStore(
+    subscribeSlides,
+    () => getSlideMarkdown(document.id),
+    () => undefined,
+  );
+  const n = countSlides(liveMarkdown ?? document.content);
   const href = presentHref({ document, isShared });
   return (
     <div style={{ display: "flex", justifyContent: "center", margin: "0.75rem 0 0.25rem" }}>
