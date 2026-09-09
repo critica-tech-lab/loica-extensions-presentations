@@ -38,6 +38,10 @@
 .reveal .slides > section > section {
   padding: 1em 0;
   line-height: 1.45;
+  /* Backstop for slides past the JS autofit floor (PresentView.tsx fitSlide):
+     scroll instead of silently clipping under .reveal-viewport's overflow:hidden. */
+  max-height: 100%;
+  overflow-y: auto;
 }
 
 /* Headings: tight, editorial, no all-caps. */

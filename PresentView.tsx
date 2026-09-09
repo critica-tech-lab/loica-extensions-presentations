@@ -42,6 +42,10 @@ const DEFAULT_THEME = "loica";
 const VALID_TRANSITIONS = new Set([
   "none", "fade", "slide", "convex", "concave", "zoom",
 ]);
+// Reveal's slideNumber format string: any combo of h/v/c/t tokens joined by
+// '.' or '/' (e.g. "c/t", "h.v"). Anything else isn't a token Reveal
+// understands, so fall back to the default instead of passing it through.
+const SLIDE_NUMBER_RE = /^[hvct](?:[./][hvct])*$/;
 
 interface PresentViewProps {
   /** Raw markdown content (with or without frontmatter). */
@@ -65,6 +69,28 @@ interface ParsedSlide {
 
 const SLIDE_ATTR_RE = /^\s*<!--\s*\.slide:\s*([^>]*?)\s*-->\s*\r?\n?/;
 const NOTE_RE = /\r?\n\s*Note:\s*\r?\n([\s\S]*)$/;
+const SLIDE_ATTR_PAIR_RE = /([a-zA-Z_:][\w:.-]*)\s*=\s*"([^"]*)"/g;
+
+function escAttr(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/**
+ * Parse `.slide:` attrs into safe `name="value"` pairs. Never splice the raw
+ * comment body into HTML — it becomes a live DOM node via
+ * dangerouslySetInnerHTML, so raw text would let anyone who can edit the doc
+ * break out of the `<section>` tag and inject arbitrary attributes/markup
+ * (e.g. `onmouseover="..."`) that execute in every presenter's session.
+ */
+function safeSlideAttrs(raw: string): string {
+  let out = "";
+  let m: RegExpExecArray | null;
+  SLIDE_ATTR_PAIR_RE.lastIndex = 0;
+  while ((m = SLIDE_ATTR_PAIR_RE.exec(raw)) !== null) {
+    out += ` ${m[1]}="${escAttr(m[2])}"`;
+  }
+  return out;
+}
 
 export function parseSlide(md: string): ParsedSlide {
   let body = md;
@@ -86,17 +112,24 @@ export function parseSlide(md: string): ParsedSlide {
   return { body, notes, attrs };
 }
 
+const FENCE_RE = /^\s*(`{3,}|~{3,})/;
+
 /**
  * Tokenize markdown line-by-line into horizontal columns of vertical slides.
  *   `---`  on its own line → new horizontal slide
  *   `----` on its own line → vertical sub-slide
+ * Lines inside a fenced code block (```/~~~) are never treated as separators —
+ * otherwise a code sample containing a bare `---` (git conflict marker, a
+ * YAML frontmatter example) would get silently split into extra slides.
  */
 export function splitSlides(raw: string): string[][] {
   const body = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
   const lines = body.split(/\r?\n/);
   const sections: { kind: "h" | "v"; text: string[] }[] = [{ kind: "h", text: [] }];
+  let inFence = false;
   for (const line of lines) {
-    const m = line.match(/^(-{3,})\s*$/);
+    if (FENCE_RE.test(line)) inFence = !inFence;
+    const m = !inFence && line.match(/^(-{3,})\s*$/);
     if (m) {
       sections.push({ kind: m[1].length >= 4 ? "v" : "h", text: [] });
     } else {
@@ -129,7 +162,7 @@ function renderSlidesHTML(content: string): string {
     const notesHtml = notes
       ? `<aside class="notes">${marked.parse(notes) as string}</aside>`
       : "";
-    const attrPart = attrs ? ` ${attrs}` : "";
+    const attrPart = attrs ? safeSlideAttrs(attrs) : "";
     return `<section${attrPart}>${html}${notesHtml}</section>`;
   };
 
@@ -161,7 +194,7 @@ export function PresentView({ content, exitHref, title }: PresentViewProps) {
     let slideNumber: string | boolean = "c/t";
     if (rawSn === "false") slideNumber = false;
     else if (rawSn === "true") slideNumber = true;
-    else if (rawSn) slideNumber = rawSn;
+    else if (rawSn && SLIDE_NUMBER_RE.test(rawSn)) slideNumber = rawSn;
     return { themeUrl, transition, slideNumber };
   }, [content]);
 
@@ -245,6 +278,13 @@ export function PresentView({ content, exitHref, title }: PresentViewProps) {
       if (cancelled || !deckRef.current) return;
 
       const deck = new Reveal(deckRef.current, {
+        // Explicit 16:9 (960x540) — without this Reveal falls back to its own
+        // default (960x700, ~4:3), which doesn't match the editor's
+        // SlidePreview thumbnail or the PDF export (both already assume
+        // 16:9), so the same heading looked proportionally bigger in the
+        // thumbnail than it actually renders here.
+        width: 960,
+        height: 540,
         plugins: [RevealNotes],
         hash: true,
         slideNumber: config.slideNumber as boolean | "c" | "c/t" | "h.v" | "h/v",
@@ -256,6 +296,27 @@ export function PresentView({ content, exitHref, title }: PresentViewProps) {
         pdfSeparateFragments: false,
         keyboard: { 27: () => exit() },
       });
+
+      // Reveal only rescales the whole deck to fit the window — it never
+      // shrinks a single slide's font to fit its content. A text-heavy slide
+      // taller than the configured slide height just gets clipped by
+      // `.reveal-viewport`'s overflow:hidden. Shrink that one slide's
+      // font-size (relative, so headings/body/lists all scale together)
+      // until its content fits, or we hit a floor and let it scroll instead.
+      const FIT_MIN_SCALE = 0.55;
+      const FIT_STEP = 0.05;
+      const fitSlide = (section: Element | null) => {
+        if (!(section instanceof HTMLElement)) return;
+        section.style.fontSize = "";
+        const maxHeight = (deck.getConfig().height as number) || 700;
+        let scale = 1;
+        while (section.scrollHeight > maxHeight && scale > FIT_MIN_SCALE) {
+          scale -= FIT_STEP;
+          section.style.fontSize = `${Math.round(scale * 100)}%`;
+        }
+      };
+      deck.on("ready", (event: { currentSlide: Element }) => fitSlide(event.currentSlide));
+      deck.on("slidechanged", (event: { currentSlide: Element }) => fitSlide(event.currentSlide));
 
       await deck.initialize();
       revealInstance = deck as unknown as { destroy?: () => void };

@@ -21,8 +21,17 @@ const PRES_SERIF_FONT = "'Palatino', 'IBM Plex Sans', serif";
 
 const REVEAL_PALETTES: Record<
   string,
-  { bg: string; fg: string; heading: string; link: string; font: string; headingFont: string; uppercaseHeadings?: boolean }
+  { bg: string; fg: string; heading: string; link: string; font: string; headingFont: string; uppercaseHeadings?: boolean; baseFontSize?: number }
 > = {
+  // Mirrors slide-theme-loica.css's actual palette (cream bg, near-black fg,
+  // scarlet links, no uppercase headings) — this is the default deck theme
+  // (PresentView.tsx's DEFAULT_THEME and template.ts both set `theme: loica`),
+  // so without an entry here every default deck silently fell back to the
+  // `black` palette below. baseFontSize: 36 matches --r-main-font-size in
+  // slide-theme-loica.css — every heading/body size below is an `em`
+  // multiplier of this, same as the on-screen deck, so getting it right here
+  // matters more than any single rule.
+  loica:     { bg: "#FFFCF0", fg: "#100F0F", heading: "#100F0F", link: "#AF3029", font: PRES_BODY_FONT,  headingFont: PRES_HEADING_FONT, baseFontSize: 36 },
   black:     { bg: "#191919", fg: "#fff",    heading: "#fff",    link: "#42affa", font: PRES_BODY_FONT,  headingFont: PRES_HEADING_FONT, uppercaseHeadings: true },
   white:     { bg: "#fff",    fg: "#222",    heading: "#222",    link: "#2a76dd", font: PRES_BODY_FONT,  headingFont: PRES_HEADING_FONT, uppercaseHeadings: true },
   league:    { bg: "#2b2b2b", fg: "#eee",    heading: "#eee",    link: "#13DAEC", font: PRES_BODY_FONT,  headingFont: PRES_HEADING_FONT, uppercaseHeadings: true },
@@ -65,8 +74,12 @@ function splitPresentationSlides(body: string): PresSlide[] {
     }
     slides.push({ attrs, bodyMd: body });
   };
+  // Track fenced code blocks so a `---` inside a code sample (git conflict
+  // marker, a YAML frontmatter example) isn't mistaken for a slide break.
+  let inFence = false;
   for (const line of body.split(/\r?\n/)) {
-    if (/^-{3,}\s*$/.test(line)) flush();
+    if (/^\s*(`{3,}|~{3,})/.test(line)) inFence = !inFence;
+    if (!inFence && /^-{3,}\s*$/.test(line)) flush();
     else buf.push(line);
   }
   flush();
@@ -76,6 +89,26 @@ function splitPresentationSlides(body: string): PresSlide[] {
 /** Escape a string for inline CSS / HTML attribute use. */
 function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+/**
+ * weasyprint has no JS engine, so we can't measure real layout the way
+ * Present mode's fitSlide() does. Instead, estimate how many rendered lines
+ * a slide's HTML will take (text length / block-element count) and pick a
+ * font-size scale tier from that — same goal as fitSlide (shrink everything
+ * proportionally so a text-heavy slide doesn't get clipped by the fixed
+ * 1280x720 `overflow: hidden` box), just computed ahead of time instead of
+ * measured. Thresholds are tuned for the 36px base font / 60px vertical
+ * padding layout below — retune if that layout changes.
+ */
+function estimateFontScale(html: string): number {
+  const textLen = html.replace(/<[^>]+>/g, "").trim().length;
+  const blockCount = (html.match(/<(p|li|h[1-6]|pre|blockquote)[ >]/g) ?? []).length;
+  const weight = textLen / 45 + blockCount;
+  if (weight > 26) return 0.65;
+  if (weight > 18) return 0.8;
+  if (weight > 12) return 0.9;
+  return 1;
 }
 
 /**
@@ -93,8 +126,12 @@ export function generatePresentationPdf(
 ): Response {
   mkdirSync(loicaTmpDir, { recursive: true });
 
-  const themeKey = (frontmatter.theme ?? "black").trim().toLowerCase();
-  const palette = REVEAL_PALETTES[themeKey] ?? REVEAL_PALETTES.black;
+  const themeKey = (frontmatter.theme ?? "loica").trim().toLowerCase();
+  const palette = REVEAL_PALETTES[themeKey] ?? REVEAL_PALETTES.loica;
+  // Reveal's own stock default (`--r-main-font-size`) when a theme doesn't
+  // override it — every rule below is an `em` multiplier of this, so this
+  // sets the overall scale of the whole deck, not just body text.
+  const baseFontSize = palette.baseFontSize ?? 40;
 
   const slides = splitPresentationSlides(stripFrontmatter(rawContent));
 
@@ -106,21 +143,24 @@ export function generatePresentationPdf(
     const bg = slide.attrs["data-background"] ?? slide.attrs["data-background-color"];
     const bgImage = slide.attrs["data-background-image"];
     const styleParts: string[] = [];
-    if (bg) styleParts.push(`background:${bg}`);
+    if (bg) styleParts.push(`background:${esc(bg)}`);
     if (bgImage) styleParts.push(`background-image:url(${esc(bgImage)})`, "background-size:cover", "background-position:center");
+    const fontScale = estimateFontScale(html);
+    if (fontScale !== 1) styleParts.push(`font-size:${fontScale}em`);
     const styleAttr = styleParts.length ? ` style="${styleParts.join(";")}"` : "";
     const classAttr = slide.attrs.class ? ` class="slide ${esc(slide.attrs.class)}"` : ` class="slide"`;
     return `<section${classAttr}${styleAttr}>${html}</section>`;
   }).join("");
 
-  // 1280×720 = 16:9, matches reveal's default slide size.
+  // 1280×720 = 16:9, matches the explicit width/height set on the Reveal
+  // instance in PresentView.tsx (960x540 — same 16:9, scaled up).
   const html = `<!DOCTYPE html>
 <html><head><meta charset="utf-8">
 <title>${esc(title)}</title>
 <style>
   @page { size: 1280px 720px; margin: 0; }
   html, body { margin: 0; padding: 0; background: ${palette.bg}; }
-  body { font-family: ${palette.font}; color: ${palette.fg}; }
+  body { font-family: ${palette.font}; color: ${palette.fg}; font-size: ${baseFontSize}px; }
   section.slide {
     width: 1280px; height: 720px;
     box-sizing: border-box;
@@ -143,15 +183,15 @@ export function generatePresentationPdf(
     ${palette.uppercaseHeadings ? "text-transform: uppercase; letter-spacing: 0.02em;" : ""}
   }
   h1 { font-size: 2.4em; }
-  h2 { font-size: 1.8em; }
-  h3 { font-size: 1.4em; }
-  p, li { font-size: 1.1em; line-height: 1.4; margin: 0.4em 0; }
+  h2 { font-size: 1.7em; }
+  h3 { font-size: 1.25em; }
+  p, li { line-height: 1.45; margin: 0.6em 0; }
   ul, ol { padding-left: 1.4em; }
   a { color: ${palette.link}; text-decoration: none; }
-  code { font-family: 'IBM Plex Mono', monospace; font-size: 0.85em;
+  code { font-family: 'IBM Plex Mono', monospace; font-size: 0.9em;
          background: rgba(255,255,255,0.08); padding: 1px 5px; border-radius: 3px; }
   pre { background: rgba(0,0,0,0.25); padding: 14px 18px; border-radius: 6px;
-        font-size: 0.78em; line-height: 1.4; overflow: hidden; }
+        font-size: 0.7em; line-height: 1.4; overflow: hidden; }
   pre code { background: transparent; padding: 0; }
   blockquote { border-left: 4px solid ${palette.link}; padding-left: 1em;
                margin: 0.5em 0; font-style: italic; opacity: 0.85; }
