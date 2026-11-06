@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router";
 import { marked } from "marked";
+import DOMPurify from "isomorphic-dompurify";
 import { parseFrontmatter } from "~/extensions/sdk";
 
 // Reveal core CSS — loaded via `<link>` injection on mount so it doesn't bleed
@@ -166,12 +167,15 @@ function renderSlidesHTML(content: string): string {
     return `<section${attrPart}>${html}${notesHtml}</section>`;
   };
 
-  return columns
+  const html = columns
     .map((column) => {
       if (column.length === 1) return renderSlide(column[0]);
       return `<section>${column.map(renderSlide).join("")}</section>`;
     })
     .join("");
+
+  // Second line of defence: the markdown body itself can carry raw HTML.
+  return DOMPurify.sanitize(html);
 }
 
 // ─── Component ────────────────────────────────────────────
@@ -315,8 +319,10 @@ export function PresentView({ content, exitHref, title }: PresentViewProps) {
           section.style.fontSize = `${Math.round(scale * 100)}%`;
         }
       };
-      deck.on("ready", (event: { currentSlide: Element }) => fitSlide(event.currentSlide));
-      deck.on("slidechanged", (event: { currentSlide: Element }) => fitSlide(event.currentSlide));
+      // Reveal types its listeners as plain EventListener; its events carry currentSlide.
+      const onSlide = (event: Event) => fitSlide((event as Event & { currentSlide: Element }).currentSlide);
+      deck.on("ready", onSlide);
+      deck.on("slidechanged", onSlide);
 
       await deck.initialize();
       revealInstance = deck as unknown as { destroy?: () => void };
