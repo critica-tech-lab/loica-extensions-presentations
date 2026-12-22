@@ -45,6 +45,13 @@
   padding: 0;
 }
 
+/* Present mode: quiet slide number. */
+.reveal .slide-number {
+  background: transparent;
+  color: #878580;
+  font-size: 12px;
+}
+
 /* ─── Text ─── */
 
 .lp-slide h1,

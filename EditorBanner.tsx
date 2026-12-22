@@ -1,20 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { ExtensionEditorBannerProps } from "~/extensions/sdk";
 import { subscribeSlides, getSlideMarkdown } from "./slideStore";
-
-/** Count slides in a presentation's markdown — same split rules as PresentView,
- *  including fenced-code-block awareness (a `---` inside a code sample isn't
- *  a slide break). */
-function countSlides(content: string): number {
-  const body = content.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
-  let count = 1;
-  let inFence = false;
-  for (const line of body.split(/\r?\n/)) {
-    if (/^\s*(`{3,}|~{3,})/.test(line)) inFence = !inFence;
-    if (!inFence && /^-{3,}\s*$/.test(line)) count += 1;
-  }
-  return count;
-}
+import { splitSlides } from "./slides";
 
 /**
  * Open the presentation URL in a detached popup window (not a tab).
@@ -59,7 +46,7 @@ export function PresentBanner({ document, isShared }: ExtensionEditorBannerProps
     () => getSlideMarkdown(document.id),
     () => undefined,
   );
-  const n = countSlides(liveMarkdown ?? document.content);
+  const n = splitSlides(liveMarkdown ?? document.content).length;
   const href = presentHref({ document, isShared });
   return (
     <div style={{ display: "flex", justifyContent: "center", margin: "0.75rem 0 0.25rem" }}>
