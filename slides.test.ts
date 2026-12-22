@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { marked } from "marked";
 import { buildSlides, printDocument, splitSlides, themeFor, WEASYPRINT_ARGS } from "./slides";
 
 test("print document: one page per slide, escaped title, no notes", () => {
@@ -61,6 +62,15 @@ test("print document inlines resolved images and drops the rest", () => {
   expect(doc).toContain('src="data:image/png;base64,AA"');
   expect(doc).not.toContain("internal.test");
   expect(WEASYPRINT_ARGS).toContain("data");
+});
+
+// Loica registers extensions on the global `marked` (footnotes add a token).
+test("is unaffected by extensions on the global marked", () => {
+  marked.use({ hooks: { processAllTokens: (tokens) => {
+    tokens.unshift({ type: "html", raw: "<section></section>", text: "<section></section>", block: true, pre: false });
+    return tokens;
+  } } });
+  expect(one("# A").layout).toBe("cover");
 });
 
 test("strips author CSS and rel", () => {

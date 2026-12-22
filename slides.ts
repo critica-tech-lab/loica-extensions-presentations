@@ -6,7 +6,7 @@
 // The document is the talk: top-level paragraphs are speaker notes, everything
 // else goes on screen. Output is sanitized here, so consumers can inject it.
 
-import { marked, type Token, type Tokens } from "marked";
+import { Marked, type Token, type Tokens } from "marked";
 import DOMPurify from "isomorphic-dompurify";
 
 export type Layout = "cover" | "image" | "gallery" | "split" | "default";
@@ -23,6 +23,8 @@ export interface Slide {
 // Old reveal theme names that were dark keep looking dark.
 const DARK_THEMES = new Set(["dark", "black", "night", "league", "moon", "dracula", "blood"]);
 const NOTE_RE = /^\s*Note:\s*$/;
+// Own instance: the host adds extensions to the global one, on the server only.
+const marked = new Marked();
 const COMMENT_ONLY_RE = /^\s*(<!--[\s\S]*?-->\s*)+$/;
 
 // weasyprint may fetch nothing: no server files, no internal URLs (SSRF).
