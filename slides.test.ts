@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { marked } from "marked";
-import { buildSlides, printDocument, splitSlides, themeFor, WEASYPRINT_ARGS } from "./slides";
+import { buildSlides, fitSlide, printDocument, splitSlides, themeFor, WEASYPRINT_ARGS } from "./slides";
 
 test("print document: one page per slide, escaped title, no notes", () => {
   const doc = printDocument(buildSlides("# A\n\nhidden\n\n---\n\n# B", "light"), ".x{}", "</title><b>");
@@ -90,6 +90,44 @@ test("strips author CSS and rel", () => {
 
 test("text slides are one block, so it can be centered", () => {
   expect(one("## T\n\n- a").html).toMatch(/lp-light"><div><h2>T<\/h2>/);
+});
+
+// A stand-in slide whose content is 540px tall only from a given step on.
+function fakeSlide(fitsAt: string | null) {
+  const classes = new Set<string>();
+  return {
+    classes,
+    classList: { add: (c: string) => classes.add(c), remove: (...c: string[]) => c.forEach((x) => classes.delete(x)) },
+    clientHeight: 540,
+    clientWidth: 960,
+    scrollWidth: 960,
+    get scrollHeight() {
+      return fitsAt === "" || (fitsAt && classes.has(fitsAt)) ? 540 : 700;
+    },
+  };
+}
+
+test("fitSlide shrinks only as much as needed", () => {
+  const fits = fakeSlide("");
+  expect(fitSlide(fits as never)).toBe(true);
+  expect(fits.classes.size).toBe(0);
+
+  const long = fakeSlide("lp-fit-80");
+  expect(fitSlide(long as never)).toBe(true);
+  expect([...long.classes]).toEqual(["lp-fit-80"]);
+});
+
+test("fitSlide reports a slide that never fits", () => {
+  const huge = fakeSlide(null);
+  expect(fitSlide(huge as never)).toBe(false);
+  expect([...huge.classes]).toEqual(["lp-fit-50"]);
+});
+
+test("the PDF shrinks long slides only", () => {
+  const list = Array.from({ length: 14 }, (_, i) => `- item ${i}`).join("\n");
+  const print = (md: string) => printDocument(buildSlides(md, "light"), "", "t");
+  expect(print(`## T\n\n${list}`)).toMatch(/class="lp-slide lp-fit-\d0 /);
+  expect(print("## T\n\n- a\n- b")).not.toContain("lp-fit-");
 });
 
 test("stacked images beside text are sized by count", () => {

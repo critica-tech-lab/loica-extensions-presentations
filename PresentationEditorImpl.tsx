@@ -5,7 +5,7 @@ import type { EditorApi } from "~/lib/DocumentContext";
 import type { PMActiveState } from "~/components/editor/types";
 import type { ExtensionEditorViewProps } from "~/extensions/types";
 import { parseFrontmatter } from "~/extensions/sdk";
-import { buildSlides, themeFor, type Theme } from "./slides";
+import { buildSlides, fitSlide, themeFor, type Theme } from "./slides";
 import { publishSlideMarkdown, clearSlideMarkdown } from "./slideStore";
 import { rawMarkdownTokensPlugin } from "./raw-markdown-tokens";
 import slidesCssUrl from "./slides.css?url";
@@ -196,7 +196,7 @@ function SlidePreview({ markdown, theme }: { markdown: string; theme: Theme }) {
   );
 }
 
-/** A full-size slide scaled down; warns when its content doesn't fit. */
+/** A full-size slide scaled down; warns when even shrunk text doesn't fit. */
 function SlideCard({ number, html }: { number: number; html: string }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const [overflows, setOverflows] = useState(false);
@@ -207,7 +207,7 @@ function SlideCard({ number, html }: { number: number; html: string }) {
       return;
     }
 
-    setOverflows(slide.scrollHeight > slide.clientHeight || slide.scrollWidth > slide.clientWidth);
+    setOverflows(!fitSlide(slide));
   }, []);
 
   useLayoutEffect(measure, [html, measure]);

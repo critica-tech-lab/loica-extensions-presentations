@@ -73,8 +73,9 @@ imágenes: criterio propio.)
   cualquier otro, claro.
 - Sin transiciones (`transition:` se ignora).
 - Número de slide discreto; `slideNumber: false` lo oculta.
-- Sin reducción automática de letra. Si no cabe, la miniatura lo avisa;
-  al presentar se puede hacer scroll; en el PDF se corta.
+- Texto largo: la letra se reduce hasta caber, como en iA Presenter
+  (pasos de 90 a 50 %). El PDF la estima. Si ni así cabe, la miniatura lo
+  avisa; al presentar se puede hacer scroll; en el PDF se corta.
 
 ### PDF
 weasyprint con el mismo HTML y el mismo CSS, página de 960x540. El CSS

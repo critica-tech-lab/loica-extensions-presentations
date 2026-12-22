@@ -186,6 +186,9 @@ Layouts are automatic:
 | Images and anything else | Text left, images right |
 | Anything else | Vertically centered, left aligned |
 
+Long text shrinks to fit, down to 50%. Past that the thumbnail warns. The PDF
+estimates the size, so it can differ slightly from the screen.
+
 ```yaml
 ---
 type: presentation

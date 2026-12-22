@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router";
 import { parseFrontmatter } from "~/extensions/sdk";
-import { buildSlides, themeFor, type Theme } from "./slides";
+import { buildSlides, fitSlide, themeFor, type Theme } from "./slides";
 
 // Loaded via `<link>` injection on mount so they don't bleed into the editor
 // route's CSS bundle.
@@ -111,6 +111,19 @@ export function PresentView({ content, exitHref, title }: PresentViewProps) {
         embedded: false,
         keyboard: { 27: () => exit() },
       });
+
+      // Only the slide on screen can be measured: reveal hides the others.
+      // Again after fonts and images load, since they change its size.
+      const fit = () => {
+        const slide = deck.getCurrentSlide()?.querySelector(".lp-slide");
+        if (slide) {
+          fitSlide(slide);
+        }
+      };
+      deck.on("ready", fit);
+      deck.on("slidechanged", fit);
+      deckRef.current.addEventListener("load", fit, true);
+      void document.fonts.ready.then(fit);
 
       await deck.initialize();
       revealInstance = deck as unknown as { destroy?: () => void };

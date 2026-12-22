@@ -39,6 +39,14 @@
   --lp-tint: #1C1B1A;
 }
 
+/* Long text shrinks to fit (fitSlide in slides.ts). Text sizes are in em, so
+   setting the base scales them together. */
+.lp-slide.lp-fit-90 { font-size: 19.8px; }
+.lp-slide.lp-fit-80 { font-size: 17.6px; }
+.lp-slide.lp-fit-70 { font-size: 15.4px; }
+.lp-slide.lp-fit-60 { font-size: 13.2px; }
+.lp-slide.lp-fit-50 { font-size: 11px; }
+
 .lp-slide * {
   box-sizing: border-box;
   margin: 0;
@@ -61,14 +69,14 @@
 .lp-slide h5,
 .lp-slide h6 {
   margin-bottom: 24px;
-  font-size: 22px;
+  font-size: 1em;
   font-weight: 600;
   line-height: 1.15;
   letter-spacing: -0.01em;
 }
 
-.lp-slide h1 { font-size: 44px; }
-.lp-slide h2 { font-size: 32px; }
+.lp-slide h1 { font-size: 2em; }        /* 44px */
+.lp-slide h2 { font-size: 1.4545em; }   /* 32px */
 .lp-slide h3 { color: var(--lp-muted); font-weight: 400; }
 
 .lp-slide p,
@@ -103,6 +111,7 @@
 }
 
 .lp-slide pre {
+  font-size: 0.7273em; /* 16px */
   max-width: 100%;
   padding: 16px 20px;
   /* Wrap long lines: clipped code would hide them from the overflow warning. */
@@ -111,12 +120,12 @@
   border-radius: 4px;
 }
 
-.lp-slide pre code { font-size: 16px; }
+.lp-slide pre code { font-size: 1em; }
 
 .lp-slide table {
   max-width: 100%;
   border-collapse: collapse;
-  font-size: 18px;
+  font-size: 0.8182em; /* 18px */
 }
 
 .lp-slide th,

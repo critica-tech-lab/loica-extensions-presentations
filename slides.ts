@@ -204,6 +204,66 @@ export function buildSlides(markdown: string, theme: Theme): Slide[] {
   return splitSlides(markdown).map((chunk) => buildSlide(chunk, theme));
 }
 
+// Long text shrinks to fit, like iA Presenter. Classes are defined in slides.css.
+const FIT_STEPS = [90, 80, 70, 60, 50];
+const FIT_CLASSES = FIT_STEPS.map((step) => `lp-fit-${step}`);
+
+/** Browser: measures the slide and shrinks its text; false if it still overflows. */
+export function fitSlide(slide: Element): boolean {
+  const fits = () => slide.scrollHeight <= slide.clientHeight && slide.scrollWidth <= slide.clientWidth;
+  slide.classList.remove(...FIT_CLASSES);
+
+  for (const name of FIT_CLASSES) {
+    if (fits()) {
+      return true;
+    }
+
+    slide.classList.remove(...FIT_CLASSES);
+    slide.classList.add(name);
+  }
+
+  return fits();
+}
+
+// PDF has no JavaScript to measure with, so it estimates from the text length.
+const CONTENT_HEIGHT = 412;
+const CONTENT_WIDTH = 800;
+const COLUMN_WIDTH = 376;
+const BLOCK_RE = /<(h1|h2|h[3-6]|p|li|tr|pre)\b[^>]*>([\s\S]*?)<\/\1>/g;
+// [font size, space below], in px at full size.
+const BLOCK_SIZES: Record<string, [number, number]> = {
+  h1: [44, 24],
+  h2: [32, 24],
+  li: [22, 6],
+  tr: [18, 16],
+  pre: [16, 48],
+};
+
+function estimateHeight(slide: Slide, scale: number): number {
+  const width = slide.layout === "split" ? COLUMN_WIDTH : CONTENT_WIDTH;
+  let height = 0;
+
+  for (const [, tag, inner] of slide.html.matchAll(BLOCK_RE)) {
+    const [size, space] = BLOCK_SIZES[tag] ?? [22, 16];
+    const perLine = Math.floor(width / (size * scale * 0.5));
+    const text = inner.replace(/<[^>]+>/g, "");
+    const lines = text.trimEnd().split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / perLine)), 0);
+
+    height += lines * size * scale * 1.45 + space;
+  }
+
+  return height;
+}
+
+function estimateFit(slide: Slide): string {
+  if (estimateHeight(slide, 1) <= CONTENT_HEIGHT) {
+    return slide.html;
+  }
+
+  const step = FIT_STEPS.find((s) => estimateHeight(slide, s / 100) <= CONTENT_HEIGHT) ?? FIT_STEPS[FIT_STEPS.length - 1];
+  return slide.html.replace('class="lp-slide ', `class="lp-slide lp-fit-${step} `);
+}
+
 /** Rewrites each image of sanitized HTML, so attributes are double-quoted. */
 function inlineImages(html: string, resolve: ImageResolver): string {
   return html.replace(/<img\b[^>]*>/g, (tag) => {
@@ -219,7 +279,7 @@ export function printDocument(slides: Slide[], css: string, title: string, resol
   const safeTitle = title.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   // weasyprint continues tall content on a new page; an absolute slide in a
   // fixed box gets cut instead.
-  const pages = slides.map((slide) => `<div class="lp-page">${inlineImages(slide.html, resolve)}</div>`).join("\n");
+  const pages = slides.map((slide) => `<div class="lp-page">${inlineImages(estimateFit(slide), resolve)}</div>`).join("\n");
 
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8">
