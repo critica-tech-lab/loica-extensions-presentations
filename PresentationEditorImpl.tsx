@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { marked } from "marked";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ProseMirrorEditor } from "~/components/ProseMirrorEditor";
 import { PMToolbar } from "~/components/PMToolbar";
 import type { EditorApi } from "~/lib/DocumentContext";
 import type { PMActiveState } from "~/components/editor/types";
 import type { ExtensionEditorViewProps } from "~/extensions/types";
-import { splitSlides, parseSlide } from "./PresentView";
+import { parseFrontmatter } from "~/extensions/sdk";
+import { buildSlides, themeFor, type Theme } from "./slides";
 import { publishSlideMarkdown, clearSlideMarkdown } from "./slideStore";
 import { rawMarkdownTokensPlugin } from "./raw-markdown-tokens";
-import slideThemeUrl from "./slide-theme-loica.css?url";
+import slidesCssUrl from "./slides.css?url";
 
 const EDITOR_PLUGINS = [rawMarkdownTokensPlugin];
 
@@ -65,8 +65,7 @@ const SLIDE_EDITOR_CSS = `
  * Presentation editing surface: the standard ProseMirror toolbar + collaborative
  * editor on the left, a live slide preview on the right. No CodeMirror — the doc
  * stays PM/markdown-canonical; the preview re-renders the editor's markdown (via
- * getMarkdown) through the same splitSlides/marked path as Present mode, themed
- * with the Loica slide CSS so it matches the deck.
+ * getMarkdown) through the same renderer as Present mode and the PDF.
  */
 export function PresentationEditorImpl({
   initialContent,
@@ -84,16 +83,23 @@ export function PresentationEditorImpl({
   const [markdown, setMarkdown] = useState(initialContent ?? "");
   const [activeState, setActiveState] = useState<PMActiveState | null>(null);
 
-  // Inject the Loica slide theme once so preview cards match the real deck.
+  // Inject the slide stylesheet once so preview cards match the real deck.
   useEffect(() => {
-    const id = "loica-slide-theme";
-    if (document.getElementById(id)) return;
+    const id = "loica-slides-css";
+    if (document.getElementById(id)) {
+      return;
+    }
+
     const link = document.createElement("link");
     link.id = id;
     link.rel = "stylesheet";
-    link.href = slideThemeUrl;
+    link.href = slidesCssUrl;
     document.head.appendChild(link);
   }, []);
+
+  // The live markdown may arrive without frontmatter; fall back to the initial one.
+  const fm = parseFrontmatter(markdown) ?? parseFrontmatter(initialContent ?? "");
+  const theme = themeFor(fm?.theme);
 
   // Style the editor's slide separators (`---` → <hr>) as labeled slide breaks
   // so the markdown reads as a deck, not a flat doc.
@@ -126,7 +132,7 @@ export function PresentationEditorImpl({
         <PMToolbar activeState={activeState} editorApiRef={apiRef} canEdit />
       )}
       <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
-        <SlidePreview markdown={markdown} />
+        <SlidePreview markdown={markdown} theme={theme} />
         <div className="loica-slide-editor" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
           <ProseMirrorEditor
             docId={docId ?? ""}
@@ -157,122 +163,76 @@ export function PresentationEditorImpl({
 
 // ─── Live slide preview ───────────────────────────────────────────────────────
 
-function SlidePreview({ markdown }: { markdown: string }) {
-  marked.setOptions({ gfm: true, breaks: false });
-  // Flatten vertical sub-slides into a single top-to-bottom thumbnail stack.
-  const slides = splitSlides(markdown).flat();
+const PANEL_WIDTH = 340;
+const PANEL_PADDING = 16;
+const STAGE_WIDTH = 960;
+const STAGE_HEIGHT = 540;
+const CARD_WIDTH = PANEL_WIDTH - PANEL_PADDING * 2;
+const CARD_SCALE = CARD_WIDTH / STAGE_WIDTH;
 
-  // Render each slide at full deck size, then scale the whole stage down — this
-  // preserves the real slide proportions (headings, spacing, centering) instead
-  // of reflowing a shrunk webpage.
-  const PANEL = 340;
-  const PAD = 16;
-  const STAGE_W = 960;
-  const STAGE_H = 540; // 16:9
-  const cardW = PANEL - PAD * 2;
-  const scale = cardW / STAGE_W;
-
-  const sectionRefs = useRef<(HTMLElement | null)[]>([]);
-
-  // Same overflow problem as Present mode (fitSlide in PresentView.tsx): the
-  // slide theme's font-size is fixed relative to the full 960x540 stage, so a
-  // text-heavy slide can overflow the section before the stage gets scaled
-  // down for the thumbnail — it just renders with text spilling past the
-  // card's clipped edge instead of resizing. Shrink each slide's font until
-  // its content fits, same technique, just measured directly (no live Reveal
-  // instance drives these static thumbnails).
-  useLayoutEffect(() => {
-    const FIT_MIN_SCALE = 0.55;
-    const FIT_STEP = 0.05;
-    for (const section of sectionRefs.current) {
-      if (!section) continue;
-      section.style.fontSize = "";
-      let s = 1;
-      while (section.scrollHeight > STAGE_H && s > FIT_MIN_SCALE) {
-        s -= FIT_STEP;
-        section.style.fontSize = `${Math.round(s * 100)}%`;
-      }
-    }
-  }, [markdown]);
+function SlidePreview({ markdown, theme }: { markdown: string; theme: Theme }) {
+  const slides = useMemo(() => buildSlides(markdown, theme), [markdown, theme]);
 
   return (
     <div
       style={{
-        width: PANEL,
+        width: PANEL_WIDTH,
         flexShrink: 0,
         overflowY: "auto",
         background: "var(--nc-bg-2, #f6f8fa)",
         borderRight: "1px solid var(--border, #e5e7eb)",
-        padding: PAD,
+        padding: PANEL_PADDING,
       }}
     >
       <div style={{ fontSize: 11, opacity: 0.5, marginBottom: 10, textTransform: "uppercase", letterSpacing: "0.05em" }}>
         {slides.length} slide{slides.length === 1 ? "" : "s"}
       </div>
-      {slides.map((slide, i) => {
-        const { body, attrs } = parseSlide(slide);
-        const html = marked.parse(body || "&nbsp;") as string;
-        // Honour a per-slide data-background color so the thumbnail matches.
-        // Matches any quoted value (hex, rgba(), hsl(), gradients) — Present
-        // mode and the PDF export already accept any CSS background value,
-        // this used to only catch hex/keyword colors.
-        const bgMatch = attrs.match(/data-background(?:-color)?\s*=\s*["']([^"']*)["']/);
-        const bg = bgMatch ? bgMatch[1] : undefined;
-        return (
-          <div key={i} style={{ position: "relative", marginBottom: 12 }}>
-            <div style={{ position: "absolute", top: 4, left: 6, fontSize: 10, opacity: 0.4, zIndex: 2, color: "#888" }}>
-              {i + 1}
-            </div>
-            {/* Card: fixed thumbnail box that clips the scaled full-size stage. */}
-            <div
-              style={{
-                width: cardW,
-                height: cardW * (STAGE_H / STAGE_W),
-                overflow: "hidden",
-                border: "1px solid var(--border, #e5e7eb)",
-                borderRadius: 6,
-                background: bg ?? "var(--r-background-color, #FFFCF0)",
-              }}
-            >
-              {/* Stage: full deck dimensions + real font size, scaled down. */}
-              <div
-                className="reveal"
-                style={{
-                  width: STAGE_W,
-                  height: STAGE_H,
-                  transform: `scale(${scale})`,
-                  transformOrigin: "top left",
-                  ...(bg ? { ["--r-background-color" as string]: bg } : {}),
-                }}
-              >
-                <div
-                  className="slides"
-                  style={{ width: "100%", height: "100%" }}
-                >
-                  <section
-                    ref={(el) => { sectionRefs.current[i] = el; }}
-                    style={{
-                      width: "100%",
-                      height: "100%",
-                      display: "flex",
-                      flexDirection: "column",
-                      justifyContent: "center",
-                      // Matches slide-theme-loica.css's `.reveal .slides > section
-                      // { padding: 1em 0 }` (real Present mode's vertical padding) —
-                      // this inline style otherwise overrides that stylesheet rule
-                      // entirely, so the thumbnail's heading sat flush against the
-                      // top edge instead of matching the real deck's framing.
-                      padding: "1em 60px",
-                      boxSizing: "border-box",
-                    }}
-                    dangerouslySetInnerHTML={{ __html: html }}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })}
+      {slides.map((slide, i) => (
+        <SlideCard key={i} number={i + 1} html={slide.html} />
+      ))}
+    </div>
+  );
+}
+
+/** A full-size slide scaled down; warns when its content doesn't fit. */
+function SlideCard({ number, html }: { number: number; html: string }) {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [overflows, setOverflows] = useState(false);
+
+  const measure = useCallback(() => {
+    const slide = stageRef.current?.firstElementChild;
+    if (!slide) {
+      return;
+    }
+
+    setOverflows(slide.scrollHeight > slide.clientHeight || slide.scrollWidth > slide.clientWidth);
+  }, []);
+
+  useLayoutEffect(measure, [html, measure]);
+
+  return (
+    <div style={{ marginBottom: 12 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, marginBottom: 2 }}>
+        <span style={{ opacity: 0.4 }}>{number}</span>
+        {overflows && <span style={{ color: "#AF3029" }}>no cabe</span>}
+      </div>
+      <div
+        style={{
+          width: CARD_WIDTH,
+          height: STAGE_HEIGHT * CARD_SCALE,
+          overflow: "hidden",
+          borderRadius: 4,
+          outline: `1px solid ${overflows ? "#AF3029" : "var(--border, #e5e7eb)"}`,
+        }}
+      >
+        {/* Images change the size after they load, so measure again then. */}
+        <div
+          ref={stageRef}
+          onLoadCapture={measure}
+          style={{ width: STAGE_WIDTH, transform: `scale(${CARD_SCALE})`, transformOrigin: "top left" }}
+          dangerouslySetInnerHTML={{ __html: html }}
+        />
+      </div>
     </div>
   );
 }
