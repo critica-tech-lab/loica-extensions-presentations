@@ -2,8 +2,9 @@
 
 A **Presentations** doc type for [Loica](https://github.com/critica-tech-lab/loica):
 markdown docs with `type: presentation` frontmatter that render as
-[reveal.js](https://revealjs.com/) slide decks. Adds a slide editor banner, a
-full-screen Present mode, a Loica slide theme, and slide-shaped PDF export.
+[reveal.js](https://revealjs.com/) slide decks. Story first: you write the talk,
+the slides are derived from it. Adds a slide editor, a full-screen Present mode
+and slide-shaped PDF export.
 
 ---
 
@@ -18,8 +19,9 @@ installable" — they live in-repo and ship in the bundle.
 | Requirement | Detail |
 |---|---|
 | Loica extensions system | `app/extensions/` with `index.ts`, `index.server.ts`, `routes.ts`, and the `~/extensions/sdk` + `sdk.server` SDK (exports `LOICA_EXTENSION_API_VERSION`, `SlideIcon`). |
-| npm dependency | `reveal.js` (tested with `reveal.js@6`). Provides the deck engine + theme CSS imported as `reveal.js/theme/*.css?url`. |
-| Bundler | Vite (the `?url` CSS imports and the `import("reveal.js")` dynamic import rely on it). |
+| npm dependencies | `reveal.js` (tested with `reveal.js@6`), plus `marked` and `isomorphic-dompurify`. |
+| Bundler | Vite (the `?url` and `?raw` CSS imports and the `import("reveal.js")` dynamic import rely on it). |
+| PDF | `weasyprint` on the server. |
 | **Frontmatter-preserving editor** | **The doc type is detected from `type: presentation` YAML frontmatter. The editor MUST round-trip that frontmatter unchanged.** See the known issue below. |
 | Host editor internals (for the split editor) | The `EditorView` reuses `~/components/ProseMirrorEditor`, `~/components/PMToolbar`, `~/lib/DocumentContext`, and `~/components/editor/types`, and relies on the host's `---` → horizontal-rule input rule for slide breaks. Lazy-loaded to avoid a registry init cycle. |
 
@@ -32,7 +34,7 @@ A freshly created presentation is stored as:
 ```
 ---
 
-## type: presentation theme: loica transition: slide slideNumber: c/t
+## type: presentation theme: light
 ...
 ```
 
@@ -41,9 +43,7 @@ instead of:
 ```
 ---
 type: presentation
-theme: loica
-transition: slide
-slideNumber: c/t
+theme: light
 ---
 ...
 ```
@@ -62,15 +62,12 @@ preserves frontmatter, presentations will not activate.
 
 - **Doc type** `presentation` (`docType: "presentation"`, extension id `presentations`).
 - **Template** — "Presentation" entry in the New menu; seeds a starter deck.
-- **Split editor** (`EditorView`) — the collaborative ProseMirror editor + toolbar on the left, a live themed slide preview on the right; `---` renders as labeled "◆ Slide N" breaks.
+- **Split editor** (`EditorView`) — the collaborative ProseMirror editor + toolbar, with live slide thumbnails that flag slides that don't fit; `---` renders as labeled "◆ Slide N" breaks.
 - **Editor banner** — a "Present" pill above the editor for presentation docs.
 - **Doc menu item** — "Present" in the ⋯ menu.
-- **Present mode** — route `w/doc/:id/present` rendering the reveal.js deck
-  (themes: loica · white · black · league · beige · sky · night · serif ·
-  simple · solarized · moon · dracula · blood; transitions: none · fade ·
-  convex · concave · zoom; speaker notes via `S`).
-- **Slide PDF export** — `exporters.pdf` produces a slide-shaped PDF mirroring
-  the on-screen theme (pandoc + HTML).
+- **Present mode** — route `w/doc/:id/present`; speaker view via `S`.
+- **Slide PDF export** — `exporters.pdf`, same HTML and CSS as on screen
+  (weasyprint).
 
 ### Files
 
@@ -78,15 +75,19 @@ preserves frontmatter, presentations will not activate.
 |---|---|
 | `index.ts` | Client extension (`presentationsExtension`): id, docType, template, banner, menu items, split `EditorView`. |
 | `PresentationEditor.tsx` | Thin lazy wrapper for the split editor (breaks the registry init cycle). |
-| `PresentationEditorImpl.tsx` | The split editing surface: PM editor + toolbar + live themed slide preview. |
+| `PresentationEditorImpl.tsx` | The split editing surface: PM editor + toolbar + slide thumbnails. |
+| `raw-markdown-tokens.ts` | Shows `#`, `>`, `-` markers in the editor. |
+| `slideStore.ts` | Live markdown shared between editor and banner. |
+| `slides.ts` | Markdown → slides and print document. Shared by every view. |
+| `slides.css` | The only slide style. |
+| `slides.test.ts` | Tests for `slides.ts` (`bun test`, run where `marked` and `isomorphic-dompurify` resolve). |
 | `index.server.ts` | Server extension (`presentationsServerExtension`): spreads `index.ts` + adds the PDF exporter. |
 | `routes.ts` | `presentationsRoutes` — the `w/doc/:id/present` route. |
 | `present.tsx` | Present-mode route module (loader + `PresentView`). |
 | `PresentView.tsx` | The reveal.js deck client component. |
 | `EditorBanner.tsx` | The "Present" pill + present-window opener. |
 | `template.ts` | `generatePresentationContent()` — starter deck markdown. |
-| `pdf.server.ts` | `generatePresentationPdf()` — slide PDF pipeline. |
-| `slide-theme-loica.css` | The Loica reveal.js theme. |
+| `pdf.server.ts` | `generatePresentationPdf()` — runs weasyprint. |
 
 ---
 
@@ -102,7 +103,7 @@ Copy this repo's files into `app/extensions/presentations/`:
 mkdir -p app/extensions/presentations
 # from a clone of this repo (without its .git):
 cp -R /path/to/loica-presentations/. app/extensions/presentations/
-rm -rf app/extensions/presentations/.git
+rm -rf app/extensions/presentations/{.git,docs}
 ```
 
 The route path in `routes.ts` is `extensions/presentations/present.tsx`
@@ -166,21 +167,29 @@ default** until an admin saves an explicit extension list. Toggle it under
 ## Usage
 
 1. New menu → **Presentation** → a starter deck is created (`type: presentation`).
-2. Edit slides in markdown: `---` splits horizontal slides, `----` makes a
-   vertical sub-slide, a `Note:` block adds speaker notes, and a
-   `<!-- .slide: data-… -->` comment sets per-slide attributes.
+2. Write the talk. `---` starts a new slide.
 3. Click **Present** (banner or ⋯ menu) to open the deck. `F` fullscreen,
-   `S` speaker notes, `Esc` overview.
+   `S` speaker view, `Esc` exit.
 4. ⋯ menu → **PDF** for a slide-shaped export.
 
-Frontmatter controls the look:
+On screen: headings, lists, images, quotes, tables, code. Top-level paragraphs
+are speaker notes, as is everything after a `Note:` line.
+
+Layouts are automatic:
+
+| Slide holds | Layout |
+|---|---|
+| Only headings | Cover, vertically centered |
+| One image | Full bleed |
+| Several images | Row |
+| Images and anything else | Text left, images right |
+| Anything else | Title on top |
 
 ```yaml
 ---
 type: presentation
-theme: loica       # loica · white · black · league · beige · sky · night · serif · simple · solarized · moon · dracula · blood
-transition: slide  # none · fade · convex · concave · zoom
-slideNumber: c/t   # show "current/total"
+theme: light        # light · dark
+slideNumber: false  # optional, hides the number
 ---
 ```
 

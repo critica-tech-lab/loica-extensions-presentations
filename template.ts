@@ -1,34 +1,24 @@
 /**
- * Presentation template. Storage = plain markdown.
- *
- *   `---`   on its own line  → new horizontal slide
- *   `----`  on its own line  → vertical sub-slide of the previous one
- *   `Note:` on its own line  → everything after is a speaker note
- *   `<!-- .slide: data-…="…" class="…" -->` at the top of a slide → attrs
- *
- * Frontmatter keys (theme, transition, slideNumber) drive reveal.js config.
- * The defaults preserve the original look, so plain `type: presentation`
- * docs keep working.
+ * Presentation template. Storage = plain markdown; the syntax is documented in
+ * README.md ("Usage").
  */
 export function generatePresentationContent(): string {
   return `---
 type: presentation
-theme: loica
-transition: slide
-slideNumber: c/t
+theme: light
 ---
 
 # Presentation title
 
-Subtitle or a one-line summary
+### Subtitle
 
 ---
 
 ## First slide
 
+Plain paragraphs are your script: they stay off the slide. Press S while presenting to read them.
+
 - Your first point
 - Your second point
-
-Start typing — add \`---\` on its own line for a new slide.
 `;
 }
