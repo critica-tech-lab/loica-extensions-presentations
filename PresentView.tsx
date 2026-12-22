@@ -1,52 +1,15 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router";
-import { marked } from "marked";
-import DOMPurify from "isomorphic-dompurify";
 import { parseFrontmatter } from "~/extensions/sdk";
+import { buildSlides, fitSlide, themeFor, type Theme } from "./slides";
 
-// Reveal core CSS — loaded via `<link>` injection on mount so it doesn't bleed
-// into the editor route's CSS bundle.
+// Loaded via `<link>` injection on mount so they don't bleed into the editor
+// route's CSS bundle.
 import revealCssUrl from "reveal.js/reveal.css?url";
+import slidesCssUrl from "./slides.css?url";
 
-// All built-in themes pre-resolved to their final asset URL. We pick one at
-// runtime based on frontmatter; the others stay unloaded.
-import loicaUrl from "./slide-theme-loica.css?url";
-import beigeUrl from "reveal.js/theme/beige.css?url";
-import blackUrl from "reveal.js/theme/black.css?url";
-import bloodUrl from "reveal.js/theme/blood.css?url";
-import draculaUrl from "reveal.js/theme/dracula.css?url";
-import leagueUrl from "reveal.js/theme/league.css?url";
-import moonUrl from "reveal.js/theme/moon.css?url";
-import nightUrl from "reveal.js/theme/night.css?url";
-import serifUrl from "reveal.js/theme/serif.css?url";
-import simpleUrl from "reveal.js/theme/simple.css?url";
-import skyUrl from "reveal.js/theme/sky.css?url";
-import solarizedUrl from "reveal.js/theme/solarized.css?url";
-import whiteUrl from "reveal.js/theme/white.css?url";
-
-const THEMES: Record<string, string> = {
-  loica: loicaUrl,
-  beige: beigeUrl,
-  black: blackUrl,
-  blood: bloodUrl,
-  dracula: draculaUrl,
-  league: leagueUrl,
-  moon: moonUrl,
-  night: nightUrl,
-  serif: serifUrl,
-  simple: simpleUrl,
-  sky: skyUrl,
-  solarized: solarizedUrl,
-  white: whiteUrl,
-};
-const DEFAULT_THEME = "loica";
-const VALID_TRANSITIONS = new Set([
-  "none", "fade", "slide", "convex", "concave", "zoom",
-]);
-// Reveal's slideNumber format string: any combo of h/v/c/t tokens joined by
-// '.' or '/' (e.g. "c/t", "h.v"). Anything else isn't a token Reveal
-// understands, so fall back to the default instead of passing it through.
-const SLIDE_NUMBER_RE = /^[hvct](?:[./][hvct])*$/;
+// Fills the letterbox around the 16:9 slide; matches --lp-bg in slides.css.
+const BACKGROUNDS: Record<Theme, string> = { light: "#FFFCF0", dark: "#100F0F" };
 
 interface PresentViewProps {
   /** Raw markdown content (with or without frontmatter). */
@@ -57,152 +20,23 @@ interface PresentViewProps {
   title: string;
 }
 
-// ─── Parsing ──────────────────────────────────────────────
-
-interface ParsedSlide {
-  /** Markdown body to render as the slide content. */
-  body: string;
-  /** Markdown body to render inside <aside class="notes">. */
-  notes: string;
-  /** Attribute string to splat onto the <section> element. */
-  attrs: string;
-}
-
-const SLIDE_ATTR_RE = /^\s*<!--\s*\.slide:\s*([^>]*?)\s*-->\s*\r?\n?/;
-const NOTE_RE = /\r?\n\s*Note:\s*\r?\n([\s\S]*)$/;
-const SLIDE_ATTR_PAIR_RE = /([a-zA-Z_:][\w:.-]*)\s*=\s*"([^"]*)"/g;
-
-function escAttr(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
-/**
- * Parse `.slide:` attrs into safe `name="value"` pairs. Never splice the raw
- * comment body into HTML — it becomes a live DOM node via
- * dangerouslySetInnerHTML, so raw text would let anyone who can edit the doc
- * break out of the `<section>` tag and inject arbitrary attributes/markup
- * (e.g. `onmouseover="..."`) that execute in every presenter's session.
- */
-function safeSlideAttrs(raw: string): string {
-  let out = "";
-  let m: RegExpExecArray | null;
-  SLIDE_ATTR_PAIR_RE.lastIndex = 0;
-  while ((m = SLIDE_ATTR_PAIR_RE.exec(raw)) !== null) {
-    out += ` ${m[1]}="${escAttr(m[2])}"`;
-  }
-  return out;
-}
-
-export function parseSlide(md: string): ParsedSlide {
-  let body = md;
-  let attrs = "";
-
-  const attrMatch = body.match(SLIDE_ATTR_RE);
-  if (attrMatch) {
-    attrs = attrMatch[1].trim();
-    body = body.slice(attrMatch[0].length);
-  }
-
-  let notes = "";
-  const noteMatch = body.match(NOTE_RE);
-  if (noteMatch) {
-    notes = noteMatch[1].trim();
-    body = body.slice(0, noteMatch.index!).trimEnd();
-  }
-
-  return { body, notes, attrs };
-}
-
-const FENCE_RE = /^\s*(`{3,}|~{3,})/;
-
-/**
- * Tokenize markdown line-by-line into horizontal columns of vertical slides.
- *   `---`  on its own line → new horizontal slide
- *   `----` on its own line → vertical sub-slide
- * Lines inside a fenced code block (```/~~~) are never treated as separators —
- * otherwise a code sample containing a bare `---` (git conflict marker, a
- * YAML frontmatter example) would get silently split into extra slides.
- */
-export function splitSlides(raw: string): string[][] {
-  const body = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
-  const lines = body.split(/\r?\n/);
-  const sections: { kind: "h" | "v"; text: string[] }[] = [{ kind: "h", text: [] }];
-  let inFence = false;
-  for (const line of lines) {
-    if (FENCE_RE.test(line)) inFence = !inFence;
-    const m = !inFence && line.match(/^(-{3,})\s*$/);
-    if (m) {
-      sections.push({ kind: m[1].length >= 4 ? "v" : "h", text: [] });
-    } else {
-      sections[sections.length - 1].text.push(line);
-    }
-  }
-  const columns: string[][] = [];
-  for (const s of sections) {
-    const txt = s.text.join("\n").trim();
-    if (s.kind === "h" || columns.length === 0) columns.push([txt]);
-    else columns[columns.length - 1].push(txt);
-  }
-  if (columns[0]?.length === 1 && columns[0][0] === "") columns.shift();
-  return columns;
-}
-
-/**
- * Pre-render each slide's markdown to HTML and emit reveal's DOM:
- * `.slides > section`, nested under a parent `<section>` for vertical groups.
- * Sliding renderers like reveal's markdown plugin can race React hydration in
- * SPA shells, so doing this at render time avoids encoding/timing bugs.
- */
-function renderSlidesHTML(content: string): string {
-  marked.setOptions({ gfm: true, breaks: false });
-  const columns = splitSlides(content);
-
-  const renderSlide = (md: string) => {
-    const { body, notes, attrs } = parseSlide(md);
-    const html = marked.parse(body) as string;
-    const notesHtml = notes
-      ? `<aside class="notes">${marked.parse(notes) as string}</aside>`
-      : "";
-    const attrPart = attrs ? safeSlideAttrs(attrs) : "";
-    return `<section${attrPart}>${html}${notesHtml}</section>`;
-  };
-
-  const html = columns
-    .map((column) => {
-      if (column.length === 1) return renderSlide(column[0]);
-      return `<section>${column.map(renderSlide).join("")}</section>`;
-    })
-    .join("");
-
-  // Second line of defence: the markdown body itself can carry raw HTML.
-  return DOMPurify.sanitize(html);
-}
-
-// ─── Component ────────────────────────────────────────────
-
 export function PresentView({ content, exitHref, title }: PresentViewProps) {
   const navigate = useNavigate();
   const deckRef = useRef<HTMLDivElement>(null);
+  const fm = useMemo(() => parseFrontmatter(content) ?? {}, [content]);
+  const showNumber = fm.slideNumber !== "false";
 
-  // Frontmatter → reveal config. Falls back to old defaults so plain
-  // `type: presentation` docs keep their original look.
-  const config = useMemo(() => {
-    const fm = parseFrontmatter(content) ?? {};
-    const themeKey = (fm.theme ?? DEFAULT_THEME).trim().toLowerCase();
-    const themeUrl = THEMES[themeKey] ?? THEMES[DEFAULT_THEME];
-    const transition = VALID_TRANSITIONS.has(fm.transition ?? "")
-      ? (fm.transition as string)
-      : "slide";
-    // Reveal accepts string slideNumber values like "c/t", "c", true, false.
-    const rawSn = fm.slideNumber;
-    let slideNumber: string | boolean = "c/t";
-    if (rawSn === "false") slideNumber = false;
-    else if (rawSn === "true") slideNumber = true;
-    else if (rawSn && SLIDE_NUMBER_RE.test(rawSn)) slideNumber = rawSn;
-    return { themeUrl, transition, slideNumber };
-  }, [content]);
+  // Rendered up front: reveal's markdown plugin can race React hydration.
+  const slidesHTML = useMemo(() => {
+    const theme = themeFor(fm.theme);
 
-  const slidesHTML = useMemo(() => renderSlidesHTML(content), [content]);
+    return buildSlides(content, theme)
+      .map(({ html, notes }) => {
+        const aside = notes ? `<aside class="notes">${notes}</aside>` : "";
+        return `<section data-background-color="${BACKGROUNDS[theme]}">${html}${aside}</section>`;
+      })
+      .join("");
+  }, [content, fm]);
 
   useEffect(() => {
     const prev = document.title;
@@ -210,46 +44,30 @@ export function PresentView({ content, exitHref, title }: PresentViewProps) {
     return () => { document.title = prev; };
   }, [title]);
 
-  // Inject reveal core + theme stylesheets on mount; remove on unmount so the
-  // editor tab doesn't pick them up. Promise resolves once both <link>s are
-  // loaded so we can wait before reveal initializes (otherwise the print-view
-  // captures the page background before the theme has applied).
-  // We also append a small <style> that pins the typeface to the same
-  // IBM Plex Sans the server-rendered PDF uses, so the on-screen deck and
-  // the downloaded PDF look like the same document. Theme colors are
-  // preserved, only the font family is overridden.
-  const stylesReadyRef = useRef<Promise<void> | null>(null);
+  // Inject the stylesheets on mount; remove on unmount so the editor tab
+  // doesn't pick them up. Reveal waits for them before initializing.
+  const stylesReadyRef = useRef<Promise<unknown> | null>(null);
   useEffect(() => {
-    const urls = [revealCssUrl, config.themeUrl];
     const links: HTMLLinkElement[] = [];
-    stylesReadyRef.current = new Promise<void>((resolve) => {
-      let pending = urls.length;
-      const done = () => { if (--pending === 0) resolve(); };
-      for (const href of urls) {
+
+    stylesReadyRef.current = Promise.all(
+      [revealCssUrl, slidesCssUrl].map((href) => new Promise((resolve) => {
         const el = document.createElement("link");
         el.rel = "stylesheet";
         el.href = href;
-        el.addEventListener("load", done, { once: true });
-        el.addEventListener("error", done, { once: true });
+        el.addEventListener("load", resolve, { once: true });
+        el.addEventListener("error", resolve, { once: true });
         document.head.appendChild(el);
         links.push(el);
-      }
-    });
-    const fontOverride = document.createElement("style");
-    fontOverride.dataset.loicaPresentFont = "1";
-    fontOverride.textContent = `
-      .reveal {
-        --r-main-font: 'IBM Plex Sans', 'Geist', system-ui, sans-serif;
-        --r-heading-font: 'IBM Plex Sans', 'Geist', system-ui, sans-serif;
-        --r-code-font: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
-      }
-    `;
-    document.head.appendChild(fontOverride);
+      })),
+    );
+
     return () => {
-      for (const el of links) el.remove();
-      fontOverride.remove();
+      for (const el of links) {
+        el.remove();
+      }
     };
-  }, [config.themeUrl]);
+  }, []);
 
   // In a popup (opened via window.open), Exit closes the window. Otherwise,
   // navigate back to the editor.
@@ -267,10 +85,7 @@ export function PresentView({ content, exitHref, title }: PresentViewProps) {
     let cancelled = false;
 
     (async () => {
-      // Wait until our injected reveal + theme stylesheets have actually
-      // loaded — otherwise reveal's print view captures the wrong (white)
-      // background and the theme is missing in the PDF.
-      if (stylesReadyRef.current) await stylesReadyRef.current;
+      await stylesReadyRef.current;
       if (cancelled || !deckRef.current) return;
 
       // Reveal.js touches `window` at module evaluation, so import dynamically.
@@ -282,47 +97,33 @@ export function PresentView({ content, exitHref, title }: PresentViewProps) {
       if (cancelled || !deckRef.current) return;
 
       const deck = new Reveal(deckRef.current, {
-        // Explicit 16:9 (960x540) — without this Reveal falls back to its own
-        // default (960x700, ~4:3), which doesn't match the editor's
-        // SlidePreview thumbnail or the PDF export (both already assume
-        // 16:9), so the same heading looked proportionally bigger in the
-        // thumbnail than it actually renders here.
+        // Same canvas as slides.css; reveal only scales it to the window.
         width: 960,
         height: 540,
+        margin: 0,
+        center: false,
+        transition: "none",
+        controls: false,
+        progress: false,
+        slideNumber: showNumber ? "c" : false,
         plugins: [RevealNotes],
         hash: true,
-        slideNumber: config.slideNumber as boolean | "c" | "c/t" | "h.v" | "h/v",
-        transition: config.transition as "none" | "fade" | "slide" | "convex" | "concave" | "zoom",
-        controls: true,
-        progress: true,
-        center: true,
         embedded: false,
-        pdfSeparateFragments: false,
         keyboard: { 27: () => exit() },
       });
 
-      // Reveal only rescales the whole deck to fit the window — it never
-      // shrinks a single slide's font to fit its content. A text-heavy slide
-      // taller than the configured slide height just gets clipped by
-      // `.reveal-viewport`'s overflow:hidden. Shrink that one slide's
-      // font-size (relative, so headings/body/lists all scale together)
-      // until its content fits, or we hit a floor and let it scroll instead.
-      const FIT_MIN_SCALE = 0.55;
-      const FIT_STEP = 0.05;
-      const fitSlide = (section: Element | null) => {
-        if (!(section instanceof HTMLElement)) return;
-        section.style.fontSize = "";
-        const maxHeight = (deck.getConfig().height as number) || 700;
-        let scale = 1;
-        while (section.scrollHeight > maxHeight && scale > FIT_MIN_SCALE) {
-          scale -= FIT_STEP;
-          section.style.fontSize = `${Math.round(scale * 100)}%`;
+      // Only the slide on screen can be measured: reveal hides the others.
+      // Again after fonts and images load, since they change its size.
+      const fit = () => {
+        const slide = deck.getCurrentSlide()?.querySelector(".lp-slide");
+        if (slide) {
+          fitSlide(slide);
         }
       };
-      // Reveal types its listeners as plain EventListener; its events carry currentSlide.
-      const onSlide = (event: Event) => fitSlide((event as Event & { currentSlide: Element }).currentSlide);
-      deck.on("ready", onSlide);
-      deck.on("slidechanged", onSlide);
+      deck.on("ready", fit);
+      deck.on("slidechanged", fit);
+      deckRef.current.addEventListener("load", fit, true);
+      void document.fonts.ready.then(fit);
 
       await deck.initialize();
       revealInstance = deck as unknown as { destroy?: () => void };
@@ -332,7 +133,7 @@ export function PresentView({ content, exitHref, title }: PresentViewProps) {
       cancelled = true;
       try { revealInstance?.destroy?.(); } catch { /* ignore */ }
     };
-  }, [slidesHTML, exitHref, navigate, config.transition, config.slideNumber]);
+  }, [slidesHTML, showNumber, exitHref, navigate]);
 
   return (
     <>

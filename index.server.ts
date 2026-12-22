@@ -4,7 +4,7 @@ import { generatePresentationPdf } from "./pdf.server";
 
 /**
  * Server-side build of the Presentations extension. Adds the slide-shaped
- * PDF exporter (HTML + pandoc, mirrors the on-screen reveal.js theme).
+ * PDF exporter (same HTML and CSS as on screen, via weasyprint).
  */
 export const presentationsServerExtension: LoicaExtension = {
   ...base,

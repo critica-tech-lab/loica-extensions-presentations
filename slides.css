@@ -1,0 +1,200 @@
+/*
+ * The only slide style: thumbnails, Present mode and PDF all load it.
+ * Fixed 960x540 canvas; whoever shows it scales it. No color-mix, weasyprint
+ * (PDF) does not support it.
+ */
+
+.lp-slide {
+  --lp-bg: #FFFCF0;
+  --lp-fg: #100F0F;
+  --lp-muted: #6F6E69;
+  --lp-accent: #AF3029;
+  --lp-line: #DAD8CE;
+  --lp-tint: #F2F0E5;
+  --lp-mono: "Geist Mono", "IBM Plex Mono", monospace;
+
+  box-sizing: border-box;
+  /* Block by default: weasyprint spreads free space between column flex items. */
+  display: block;
+  width: 960px;
+  height: 540px;
+  padding: 64px 80px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  background: var(--lp-bg);
+  color: var(--lp-fg);
+  font-family: "Geist Sans", "Geist", "IBM Plex Sans", system-ui, sans-serif;
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: left;
+}
+
+.lp-dark {
+  --lp-bg: #100F0F;
+  --lp-fg: #FFFCF0;
+  --lp-muted: #878580;
+  --lp-accent: #D14D41; /* lighter red, readable on black */
+  --lp-line: #343331;
+  --lp-tint: #1C1B1A;
+}
+
+/* Long text shrinks to fit (fitSlide in slides.ts). Text sizes are in em, so
+   setting the base scales them together. */
+.lp-slide.lp-fit-90 { font-size: 19.8px; }
+.lp-slide.lp-fit-80 { font-size: 17.6px; }
+.lp-slide.lp-fit-70 { font-size: 15.4px; }
+.lp-slide.lp-fit-60 { font-size: 13.2px; }
+.lp-slide.lp-fit-50 { font-size: 11px; }
+
+.lp-slide * {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+/* Present mode: quiet slide number. */
+.reveal .slide-number {
+  background: transparent;
+  color: #878580;
+  font-size: 12px;
+}
+
+/* ─── Text ─── */
+
+.lp-slide h1,
+.lp-slide h2,
+.lp-slide h3,
+.lp-slide h4,
+.lp-slide h5,
+.lp-slide h6 {
+  margin-bottom: 24px;
+  font-size: 1em;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+
+.lp-slide h1 { font-size: 2em; }        /* 44px */
+.lp-slide h2 { font-size: 1.4545em; }   /* 32px */
+.lp-slide h3 { color: var(--lp-muted); font-weight: 400; }
+
+.lp-slide p,
+.lp-slide ul,
+.lp-slide ol,
+.lp-slide blockquote,
+.lp-slide pre,
+.lp-slide table {
+  margin-bottom: 16px;
+}
+
+.lp-slide ul,
+.lp-slide ol { padding-left: 24px; }
+.lp-slide ul { list-style: disc; }
+.lp-slide ol { list-style: decimal; }
+.lp-slide li { margin-bottom: 6px; }
+.lp-slide li > ul,
+.lp-slide li > ol { margin-bottom: 0; }
+
+.lp-slide a { color: var(--lp-accent); text-decoration: none; }
+.lp-slide strong { font-weight: 600; }
+
+.lp-slide blockquote {
+  padding-left: 20px;
+  border-left: 2px solid var(--lp-accent);
+  color: var(--lp-muted);
+}
+
+.lp-slide code {
+  font-family: var(--lp-mono);
+  font-size: 0.9em;
+}
+
+.lp-slide pre {
+  font-size: 0.7273em; /* 16px */
+  max-width: 100%;
+  padding: 16px 20px;
+  /* Wrap long lines: clipped code would hide them from the overflow warning. */
+  white-space: pre-wrap;
+  background: var(--lp-tint);
+  border-radius: 4px;
+}
+
+.lp-slide pre code { font-size: 1em; }
+
+.lp-slide table {
+  max-width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8182em; /* 18px */
+}
+
+.lp-slide th,
+.lp-slide td {
+  padding: 8px 16px 8px 0;
+  border-bottom: 1px solid var(--lp-line);
+  text-align: left;
+}
+
+.lp-slide hr {
+  border: 0;
+  border-top: 1px solid var(--lp-line);
+  margin: 16px 0;
+}
+
+.lp-slide img { max-width: 100%; max-height: 412px; }
+
+/* ─── Layouts ─── */
+
+/* Text is centered vertically. `safe` keeps the title reachable when the slide
+   overflows; weasyprint ignores that line and takes the one above. */
+.lp-slide--cover,
+.lp-slide--default {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  justify-content: safe center;
+}
+.lp-slide--cover > div > :last-child,
+.lp-slide--default > div > :last-child,
+.lp-slide--split .lp-text > :last-child { margin-bottom: 0; }
+
+.lp-slide--image { padding: 0; }
+.lp-slide--image p { margin: 0; }
+.lp-slide--image img {
+  display: block;
+  width: 960px;
+  height: 540px;
+  max-width: none;
+  max-height: none;
+  object-fit: cover;
+}
+
+.lp-slide--gallery,
+.lp-slide--gallery p {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+}
+
+.lp-slide--gallery p { flex: 1; min-width: 0; margin: 0; }
+.lp-slide--gallery img { min-width: 0; object-fit: contain; }
+
+/* Grid, not flex: weasyprint doesn't center the image column in a flex row. */
+.lp-slide--split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 48px;
+  align-content: center;
+  align-content: safe center;
+  align-items: center;
+}
+.lp-slide--split .lp-text,
+.lp-slide--split .lp-media { min-width: 0; }
+
+/* Stacked images split the 412px content height (16px between them). */
+.lp-slide .lp-media p:last-child { margin-bottom: 0; }
+.lp-slide .lp-media img { display: block; object-fit: contain; }
+.lp-slide .lp-media--2 img { max-height: 198px; }
+.lp-slide .lp-media--3 img { max-height: 126px; }

@@ -1,6 +1,7 @@
 import { redirect, useLoaderData } from "react-router";
-import type { MetaFunction } from "react-router";
+import type { HeadersFunction, MetaFunction } from "react-router";
 import { getSessionUser, loginRedirect } from "~/lib/auth.server";
+import { SECURITY_HEADERS } from "~/lib/security-headers";
 import { getWorkspace, getMembership } from "~/lib/workspace.server";
 import { getDocument } from "~/lib/document.server";
 import { getUserDocAccess } from "~/lib/doc-access.server";
@@ -11,6 +12,15 @@ export const meta: MetaFunction<typeof loader> = ({ loaderData }) => {
   const title = (loaderData as { docTitle?: string } | undefined)?.docTitle ?? "Presenting";
   return [{ title: `Presenting: ${title} — loica` }];
 };
+
+// Reveal's speaker view shows the slides in iframes of this same page, which
+// Loica's `frame-ancestors 'none'` blocks. 'self' still shuts out other sites.
+// A route's headers replace root's, so repeat those.
+export const headers: HeadersFunction = () => ({
+  "Cache-Control": "no-cache, no-store, must-revalidate",
+  ...SECURITY_HEADERS,
+  "Content-Security-Policy": "frame-ancestors 'self'",
+});
 
 export async function loader({ request, params }: { request: Request; params: { id: string } }) {
   // Extension disabled by admin → present route is dead.

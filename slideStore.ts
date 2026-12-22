@@ -3,7 +3,7 @@
 // Why this exists: the host's `document.content` passed to the banner is empty
 // until the first edit — for PM docs the real content arrives over the Yjs
 // WebSocket and the host never re-seeds its `content` state on sync. So the
-// banner's `countSlides(document.content)` reads "" and always shows 1 slide,
+// banner's count from `document.content` reads "" and always shows 1 slide,
 // even though the editor (and its slide preview) have the full deck.
 //
 // The editor (`PresentationEditorImpl`) publishes its live markdown here keyed
