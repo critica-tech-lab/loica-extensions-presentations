@@ -25,8 +25,12 @@ const DARK_THEMES = new Set(["dark", "black", "night", "league", "moon", "dracul
 const NOTE_RE = /^\s*Note:\s*$/;
 const COMMENT_ONLY_RE = /^\s*(<!--[\s\S]*?-->\s*)+$/;
 
-// Keeps weasyprint from reading server files (file: is its default for paths).
-export const WEASYPRINT_ARGS = ["--allowed-protocols", "http,https,data"];
+// weasyprint may fetch nothing: no server files, no internal URLs (SSRF).
+// Images reach it already inlined, see printDocument.
+export const WEASYPRINT_ARGS = ["--allowed-protocols", "data"];
+
+/** Turns an image `src` into a data: URI, or null to drop the image. */
+export type ImageResolver = (src: string) => string | null;
 
 // Authors write content, not styling: author CSS would restyle the whole editor
 // and make the PDF server fetch URLs; `rel="attachment"` embeds files.
@@ -198,12 +202,22 @@ export function buildSlides(markdown: string, theme: Theme): Slide[] {
   return splitSlides(markdown).map((chunk) => buildSlide(chunk, theme));
 }
 
+/** Rewrites each image of sanitized HTML, so attributes are double-quoted. */
+function inlineImages(html: string, resolve: ImageResolver): string {
+  return html.replace(/<img\b[^>]*>/g, (tag) => {
+    const src = tag.match(/\ssrc="([^"]*)"/)?.[1].replace(/&amp;/g, "&");
+    const data = src ? resolve(src) : null;
+
+    return data ? tag.replace(/\ssrc="[^"]*"/, ` src="${data}"`) : "";
+  });
+}
+
 /** Standalone HTML for the PDF: one 960x540 page per slide, no notes. */
-export function printDocument(slides: Slide[], css: string, title: string): string {
+export function printDocument(slides: Slide[], css: string, title: string, resolve: ImageResolver = () => null): string {
   const safeTitle = title.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   // weasyprint continues tall content on a new page; an absolute slide in a
   // fixed box gets cut instead.
-  const pages = slides.map((slide) => `<div class="lp-page">${slide.html}</div>`).join("\n");
+  const pages = slides.map((slide) => `<div class="lp-page">${inlineImages(slide.html, resolve)}</div>`).join("\n");
 
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8">

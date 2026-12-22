@@ -1,13 +1,43 @@
 import { execFileSync } from "node:child_process";
-import { writeFileSync, readFileSync, unlinkSync, mkdirSync } from "node:fs";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { writeFileSync, readFileSync, unlinkSync, mkdirSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve, extname } from "node:path";
 import { nanoid } from "nanoid";
+import { resolveUploadPath } from "~/lib/paths.server";
 import { buildSlides, printDocument, themeFor, WEASYPRINT_ARGS } from "./slides";
 import slidesCss from "./slides.css?raw";
 
 const fontsDir = resolve(process.cwd(), "assets/fonts");
-const loicaTmpDir = join(homedir(), "loica-tmp");
+// System temp dir: $HOME may be read-only in a deployment.
+const loicaTmpDir = join(tmpdir(), "loica-tmp");
+
+const IMAGE_MIME: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".svg": "image/svg+xml",
+};
+
+/** Only same-origin `/api/uploads/*` images, read from disk as data: URIs. */
+function resolveUploadImage(src: string): string | null {
+  const path = resolveUploadPath(src);
+  if (!path || !existsSync(path)) {
+    return null;
+  }
+
+  const mime = IMAGE_MIME[extname(path).toLowerCase()];
+  if (!mime) {
+    return null;
+  }
+
+  try {
+    return `data:${mime};base64,${readFileSync(path).toString("base64")}`;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Render a presentation doc to PDF with the same HTML and CSS as the screen.
@@ -22,7 +52,7 @@ export function generatePresentationPdf(
   mkdirSync(loicaTmpDir, { recursive: true });
 
   const slides = buildSlides(rawContent, themeFor(frontmatter.theme));
-  const html = printDocument(slides, slidesCss, title);
+  const html = printDocument(slides, slidesCss, title, resolveUploadImage);
 
   const id = nanoid(8);
   const htmlPath = join(loicaTmpDir, `loica-pres-${id}.html`);

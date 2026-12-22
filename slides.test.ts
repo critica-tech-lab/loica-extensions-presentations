@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { buildSlides, printDocument, splitSlides, themeFor } from "./slides";
+import { buildSlides, printDocument, splitSlides, themeFor, WEASYPRINT_ARGS } from "./slides";
 
 test("print document: one page per slide, escaped title, no notes", () => {
   const doc = printDocument(buildSlides("# A\n\nhidden\n\n---\n\n# B", "light"), ".x{}", "</title><b>");
@@ -52,6 +52,15 @@ test("sanitizes screen and notes", () => {
   const s = one('<img src=x onerror="a()">\n\n[l](javascript:a())\n\nNote:\n\n<script>a()</script>');
   expect(s.html + s.notes).not.toMatch(/onerror|javascript:|<script/);
   expect(one('<img src="file:///etc/passwd">').html).not.toContain("file:");
+});
+
+test("print document inlines resolved images and drops the rest", () => {
+  const slides = buildSlides("![a](/api/uploads/a.png?x=1&y=2)\n\n![b](http://internal.test/b.png)", "light");
+  const resolve = (src: string) => (src === "/api/uploads/a.png?x=1&y=2" ? "data:image/png;base64,AA" : null);
+  const doc = printDocument(slides, "", "t", resolve);
+  expect(doc).toContain('src="data:image/png;base64,AA"');
+  expect(doc).not.toContain("internal.test");
+  expect(WEASYPRINT_ARGS).toContain("data");
 });
 
 test("strips author CSS and rel", () => {
