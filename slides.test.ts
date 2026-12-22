@@ -1,5 +1,62 @@
 import { expect, test } from "bun:test";
-import { splitSlides } from "./slides";
+import { buildSlides, splitSlides, themeFor } from "./slides";
+
+const one = (md: string) => buildSlides(md, "light")[0];
+
+test("paragraphs are notes, the rest is visible", () => {
+  const s = one("## T\n\nsaid aloud\n\n- point\n\n> quote\n\nalso said");
+  expect(s.html).not.toContain("said");
+  expect(s.html).toContain("point");
+  expect(s.html).toContain("quote");
+  expect(s.notes.indexOf("said aloud")).toBeLessThan(s.notes.indexOf("also said"));
+});
+
+test("Note: turns every following block into notes", () => {
+  const s = one("# T\n\nNote:\n\n- secret\n\n![x](a.png)");
+  expect(s.html).not.toContain("secret");
+  expect(s.html).not.toContain("a.png");
+  expect(s.notes).toContain("secret");
+});
+
+test("Note: keeps text on the following line", () => {
+  expect(one("# T\n\nNote:\nsay this").notes).toContain("say this");
+});
+
+test.each([
+  ["# A\n\n### sub", "cover"],
+  ["![a](a.png)", "image"],
+  ["[![a](a.png)](https://x.test)", "image"],
+  ["![a](a.png)\n\n![b](b.png)", "gallery"],
+  ["## T\n\n![a](a.png)", "split"],
+  ["## T\n\n- a", "default"],
+  ["only talk", "default"],
+])("layout of %p is %s", (md, layout) => {
+  expect(one(md).layout).toBe(layout as never);
+});
+
+test("paragraph-only slide is blank but keeps notes", () => {
+  expect(buildSlides("talk\n\n---\n\nmore", "light")).toHaveLength(2);
+  expect(one("talk").html).toBe('<div class="lp-slide lp-slide--default lp-light"></div>');
+  expect(one("talk").notes).toContain("talk");
+});
+
+test("sanitizes screen and notes", () => {
+  const s = one('<img src=x onerror="a()">\n\n[l](javascript:a())\n\nNote:\n\n<script>a()</script>');
+  expect(s.html + s.notes).not.toMatch(/onerror|javascript:|<script/);
+  expect(one('<img src="file:///etc/passwd">').html).not.toContain("file:");
+});
+
+test("slide comments are ignored", () => {
+  expect(one('<!-- .slide: data-background="red" -->\n# A').html).not.toContain("red");
+  expect(one('<!-- .slide: data-background="red" -->\n# A').layout).toBe("cover");
+});
+
+test("maps old theme names", () => {
+  expect(themeFor("moon")).toBe("dark");
+  expect(themeFor("Dark")).toBe("dark");
+  expect(themeFor("loica")).toBe("light");
+  expect(themeFor(undefined)).toBe("light");
+});
 
 test("splits on --- and ----, without frontmatter", () => {
   const md = "---\ntype: presentation\n---\n\n# A\n\n---\n\n# B\n\n----\n\n# C";

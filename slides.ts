@@ -2,6 +2,28 @@
 // thumbnails, Present mode, the banner count and the PDF export.
 //
 //   markdown ─ splitSlides ─> chunks ─ buildSlides ─> { html, notes, layout }
+//
+// The document is the talk: top-level paragraphs are speaker notes, everything
+// else goes on screen. Output is sanitized here, so consumers can inject it.
+
+import { marked, type Token, type Tokens } from "marked";
+import DOMPurify from "isomorphic-dompurify";
+
+export type Layout = "cover" | "image" | "gallery" | "split" | "default";
+export type Theme = "light" | "dark";
+
+export interface Slide {
+  /** Sanitized `<div class="lp-slide …">`. */
+  html: string;
+  /** Sanitized speaker notes, "" if none. */
+  notes: string;
+  layout: Layout;
+}
+
+// Old reveal theme names that were dark keep looking dark.
+const DARK_THEMES = new Set(["dark", "black", "night", "league", "moon", "dracula", "blood"]);
+const NOTE_RE = /^\s*Note:\s*$/;
+const COMMENT_ONLY_RE = /^\s*(<!--[\s\S]*?-->\s*)+$/;
 
 // Frontmatter only counts if it opens with a `key:` line, so a deck that
 // starts with a bare `---` keeps its first slide.
@@ -48,4 +70,117 @@ export function splitSlides(markdown: string): string[] {
   }
 
   return slides;
+}
+
+export function themeFor(name: string | undefined): Theme {
+  return DARK_THEMES.has((name ?? "").trim().toLowerCase()) ? "dark" : "light";
+}
+
+/** Splits a chunk at its `Note:` line, if it has one outside a code fence. */
+function cutAtNote(chunk: string): [string, string] {
+  const lines = chunk.split("\n");
+  let fence = "";
+
+  for (const [i, line] of lines.entries()) {
+    fence = nextFence(fence, line);
+
+    if (!fence && NOTE_RE.test(line)) {
+      return [lines.slice(0, i).join("\n"), lines.slice(i + 1).join("\n")];
+    }
+  }
+
+  return [chunk, ""];
+}
+
+/** How many images a paragraph holds, or 0 if it also holds text. */
+function imageCount(token: Token): number {
+  if (token.type !== "paragraph") {
+    return 0;
+  }
+
+  let count = 0;
+  for (const part of (token as Tokens.Paragraph).tokens) {
+    if (part.type === "image") {
+      count += 1;
+      continue;
+    }
+
+    // A linked image, e.g. [![logo](a.png)](https://x.test)
+    if (part.type === "link" && (part as Tokens.Link).tokens.every((t) => t.type === "image")) {
+      count += 1;
+      continue;
+    }
+
+    if (part.type !== "br" && part.raw.trim()) {
+      return 0;
+    }
+  }
+
+  return count;
+}
+
+/** Tokens that render nothing: blank lines, link definitions, comments. */
+function isInvisible(token: Token): boolean {
+  if (token.type === "space" || token.type === "def") {
+    return true;
+  }
+
+  return token.type === "html" && COMMENT_ONLY_RE.test(token.raw);
+}
+
+function pickLayout(screen: Token[], images: number): Layout {
+  if (screen.length === 0) {
+    return "default";
+  }
+
+  if (screen.every((t) => t.type === "heading")) {
+    return "cover";
+  }
+
+  if (screen.every((t) => imageCount(t) > 0)) {
+    return images === 1 ? "image" : "gallery";
+  }
+
+  return images > 0 ? "split" : "default";
+}
+
+function toHTML(tokens: Token[]): string {
+  return marked.parser(tokens);
+}
+
+function buildSlide(chunk: string, theme: Theme): Slide {
+  const [body, afterNote] = cutAtNote(chunk);
+  const screen: Token[] = [];
+  const spoken: Token[] = [];
+
+  for (const token of marked.lexer(body)) {
+    if (isInvisible(token)) {
+      continue;
+    }
+
+    const isSpoken = token.type === "paragraph" && imageCount(token) === 0;
+    (isSpoken ? spoken : screen).push(token);
+  }
+
+  const images = screen.reduce((sum, token) => sum + imageCount(token), 0);
+  const layout = pickLayout(screen, images);
+
+  let content = toHTML(screen);
+  if (layout === "split") {
+    const text = toHTML(screen.filter((t) => imageCount(t) === 0));
+    const media = toHTML(screen.filter((t) => imageCount(t) > 0));
+    content = `<div class="lp-text">${text}</div><div class="lp-media">${media}</div>`;
+  }
+
+  const notes = toHTML(spoken) + toHTML(marked.lexer(afterNote));
+
+  return {
+    html: DOMPurify.sanitize(`<div class="lp-slide lp-slide--${layout} lp-${theme}">${content}</div>`),
+    notes: DOMPurify.sanitize(notes),
+    layout,
+  };
+}
+
+export function buildSlides(markdown: string, theme: Theme): Slide[] {
+  return splitSlides(markdown).map((chunk) => buildSlide(chunk, theme));
 }
