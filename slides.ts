@@ -25,6 +25,13 @@ const DARK_THEMES = new Set(["dark", "black", "night", "league", "moon", "dracul
 const NOTE_RE = /^\s*Note:\s*$/;
 const COMMENT_ONLY_RE = /^\s*(<!--[\s\S]*?-->\s*)+$/;
 
+// Keeps weasyprint from reading server files (file: is its default for paths).
+export const WEASYPRINT_ARGS = ["--allowed-protocols", "http,https,data"];
+
+// Authors write content, not styling: author CSS would restyle the whole editor
+// and make the PDF server fetch URLs; `rel="attachment"` embeds files.
+const SANITIZE = { FORBID_TAGS: ["style"], FORBID_ATTR: ["style", "rel"] };
+
 // Frontmatter only counts if it opens with a `key:` line, so a deck that
 // starts with a bare `---` keeps its first slide.
 const FRONTMATTER_RE = /^---\r?\n(?=[\w-]+[ \t]*:)[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/;
@@ -169,14 +176,20 @@ function buildSlide(chunk: string, theme: Theme): Slide {
   if (layout === "split") {
     const text = toHTML(screen.filter((t) => imageCount(t) === 0));
     const media = toHTML(screen.filter((t) => imageCount(t) > 0));
-    content = `<div class="lp-text">${text}</div><div class="lp-media">${media}</div>`;
+    // The count lets CSS share the column height between stacked images.
+    content = `<div class="lp-text">${text}</div><div class="lp-media lp-media--${images}">${media}</div>`;
+  }
+
+  // A single child to center: weasyprint inflates gaps between several.
+  if (layout === "cover") {
+    content = `<div>${content}</div>`;
   }
 
   const notes = toHTML(spoken) + toHTML(marked.lexer(afterNote));
 
   return {
-    html: DOMPurify.sanitize(`<div class="lp-slide lp-slide--${layout} lp-${theme}">${content}</div>`),
-    notes: DOMPurify.sanitize(notes),
+    html: DOMPurify.sanitize(`<div class="lp-slide lp-slide--${layout} lp-${theme}">${content}</div>`, SANITIZE),
+    notes: DOMPurify.sanitize(notes, SANITIZE),
     layout,
   };
 }
@@ -188,7 +201,9 @@ export function buildSlides(markdown: string, theme: Theme): Slide[] {
 /** Standalone HTML for the PDF: one 960x540 page per slide, no notes. */
 export function printDocument(slides: Slide[], css: string, title: string): string {
   const safeTitle = title.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const pages = slides.map((slide) => slide.html).join("\n");
+  // weasyprint continues tall content on a new page; an absolute slide in a
+  // fixed box gets cut instead.
+  const pages = slides.map((slide) => `<div class="lp-page">${slide.html}</div>`).join("\n");
 
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8">
@@ -197,8 +212,9 @@ export function printDocument(slides: Slide[], css: string, title: string): stri
 ${css}
 @page { size: 960px 540px; margin: 0; }
 html, body { margin: 0; padding: 0; }
-.lp-slide { overflow: hidden; }
-.lp-slide + .lp-slide { break-before: page; }
+.lp-page { position: relative; width: 960px; height: 540px; overflow: hidden; }
+.lp-page + .lp-page { break-before: page; }
+.lp-page > .lp-slide { position: absolute; top: 0; left: 0; overflow: hidden; }
 </style></head>
 <body>${pages}</body></html>`;
 }

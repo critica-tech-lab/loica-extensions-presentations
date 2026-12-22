@@ -3,7 +3,7 @@ import { writeFileSync, readFileSync, unlinkSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { nanoid } from "nanoid";
-import { buildSlides, printDocument, themeFor } from "./slides";
+import { buildSlides, printDocument, themeFor, WEASYPRINT_ARGS } from "./slides";
 import slidesCss from "./slides.css?raw";
 
 const fontsDir = resolve(process.cwd(), "assets/fonts");
@@ -30,7 +30,7 @@ export function generatePresentationPdf(
 
   try {
     writeFileSync(htmlPath, html, "utf-8");
-    execFileSync("weasyprint", [htmlPath, pdfPath], {
+    execFileSync("weasyprint", [...WEASYPRINT_ARGS, htmlPath, pdfPath], {
       timeout: 60_000,
       stdio: "pipe",
       env: { ...process.env, FONTCONFIG_PATH: fontsDir },

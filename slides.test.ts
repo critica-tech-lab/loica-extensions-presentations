@@ -54,6 +54,15 @@ test("sanitizes screen and notes", () => {
   expect(one('<img src="file:///etc/passwd">').html).not.toContain("file:");
 });
 
+test("strips author CSS and rel", () => {
+  const s = one('<style>body{display:none}</style>\n\n<div style="background:url(http://x.test/a)"><a rel="attachment" href="/etc/hosts">x</a></div>\n\nNote:\n\n<b style="color:red">n</b>');
+  expect(s.html + s.notes).not.toMatch(/<style|style=|rel=/);
+});
+
+test("stacked images beside text are sized by count", () => {
+  expect(one("## T\n\n![a](a.png)\n\n![b](b.png)").html).toContain("lp-media lp-media--2");
+});
+
 test("slide comments are ignored", () => {
   expect(one('<!-- .slide: data-background="red" -->\n# A').html).not.toContain("red");
   expect(one('<!-- .slide: data-background="red" -->\n# A').layout).toBe("cover");

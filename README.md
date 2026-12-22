@@ -80,7 +80,7 @@ preserves frontmatter, presentations will not activate.
 | `slideStore.ts` | Live markdown shared between editor and banner. |
 | `slides.ts` | Markdown → slides and print document. Shared by every view. |
 | `slides.css` | The only slide style. |
-| `slides.test.ts` | Tests for `slides.ts` (`bun test`, run where `marked` and `isomorphic-dompurify` resolve). |
+| `slides.test.ts`, `pdf.test.ts` | `bun test`, run where `marked` and `isomorphic-dompurify` resolve; PDF tests need `weasyprint`. |
 | `index.server.ts` | Server extension (`presentationsServerExtension`): spreads `index.ts` + adds the PDF exporter. |
 | `routes.ts` | `presentationsRoutes` — the `w/doc/:id/present` route. |
 | `present.tsx` | Present-mode route module (loader + `PresentView`). |
@@ -173,7 +173,8 @@ default** until an admin saves an explicit extension list. Toggle it under
 4. ⋯ menu → **PDF** for a slide-shaped export.
 
 On screen: headings, lists, images, quotes, tables, code. Top-level paragraphs
-are speaker notes, as is everything after a `Note:` line.
+are speaker notes, as is everything after a line holding only `Note:`. Author
+CSS (`<style>`, `style=`) is stripped.
 
 Layouts are automatic:
 
