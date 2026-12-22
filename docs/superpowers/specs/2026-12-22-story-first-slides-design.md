@@ -58,7 +58,7 @@ Se evalúan en este orden, solo sobre lo visible en pantalla:
 | Solo una imagen | imagen a sangre completa |
 | Solo varias imágenes | imágenes en fila |
 | Imágenes y otro contenido (incluidos títulos) | dos columnas: texto a la izquierda, imágenes apiladas a la derecha |
-| Resto | título arriba, siempre en la misma posición |
+| Resto | bloque centrado en vertical, alineado a la izquierda (cambiado tras probarlo: con el título fijo arriba quedaba descuadrado) |
 
 Un slide sin nada visible queda en blanco. (Orden y casos de varias
 imágenes: criterio propio.)

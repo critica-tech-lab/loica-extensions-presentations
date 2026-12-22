@@ -88,6 +88,10 @@ test("strips author CSS and rel", () => {
   expect(s.html + s.notes).not.toMatch(/<style|style=|rel=/);
 });
 
+test("text slides are one block, so it can be centered", () => {
+  expect(one("## T\n\n- a").html).toMatch(/lp-light"><div><h2>T<\/h2>/);
+});
+
 test("stacked images beside text are sized by count", () => {
   expect(one("## T\n\n![a](a.png)\n\n![b](b.png)").html).toContain("lp-media lp-media--2");
 });

@@ -136,12 +136,18 @@
 
 /* ─── Layouts ─── */
 
-.lp-slide--cover {
+/* Text is centered vertically. `safe` keeps the title reachable when the slide
+   overflows; weasyprint ignores that line and takes the one above. */
+.lp-slide--cover,
+.lp-slide--default {
   display: flex;
   flex-direction: column;
   justify-content: center;
+  justify-content: safe center;
 }
-.lp-slide--cover > div > :last-child { margin-bottom: 0; }
+.lp-slide--cover > div > :last-child,
+.lp-slide--default > div > :last-child,
+.lp-slide--split .lp-text > :last-child { margin-bottom: 0; }
 
 .lp-slide--image { padding: 0; }
 .lp-slide--image p { margin: 0; }
@@ -166,9 +172,17 @@
 .lp-slide--gallery p { flex: 1; min-width: 0; margin: 0; }
 .lp-slide--gallery img { min-width: 0; object-fit: contain; }
 
-.lp-slide--split { display: flex; flex-direction: row; gap: 48px; }
+/* Grid, not flex: weasyprint doesn't center the image column in a flex row. */
+.lp-slide--split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 48px;
+  align-content: center;
+  align-content: safe center;
+  align-items: center;
+}
 .lp-slide--split .lp-text,
-.lp-slide--split .lp-media { flex: 1; min-width: 0; }
+.lp-slide--split .lp-media { min-width: 0; }
 
 /* Stacked images split the 412px content height (16px between them). */
 .lp-slide .lp-media p:last-child { margin-bottom: 0; }

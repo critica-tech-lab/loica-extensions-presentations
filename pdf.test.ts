@@ -33,6 +33,10 @@ pdfTest("a slide that is too tall is cut, not continued", () => {
   expect(pages(render(deck(`## List\n\n${items}\n\n---\n\n# End`)))).toBe(2);
 });
 
+pdfTest("an overflowing two-column slide still exports", () => {
+  expect(pages(render(deck(`## T\n\n${items}\n\n![a](a.png)\n\n---\n\n# End`)))).toBe(2);
+});
+
 pdfTest("an overflowing cover still exports", () => {
   expect(pages(render(deck(`# ${"word ".repeat(80)}\n\n---\n\n# End`)))).toBe(2);
 });

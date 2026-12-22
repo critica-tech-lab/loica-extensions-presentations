@@ -184,7 +184,7 @@ Layouts are automatic:
 | One image | Full bleed |
 | Several images | Row |
 | Images and anything else | Text left, images right |
-| Anything else | Title on top |
+| Anything else | Vertically centered, left aligned |
 
 ```yaml
 ---

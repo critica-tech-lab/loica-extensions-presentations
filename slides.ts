@@ -187,7 +187,7 @@ function buildSlide(chunk: string, theme: Theme): Slide {
   }
 
   // A single child to center: weasyprint inflates gaps between several.
-  if (layout === "cover") {
+  if ((layout === "cover" || layout === "default") && content) {
     content = `<div>${content}</div>`;
   }
 
