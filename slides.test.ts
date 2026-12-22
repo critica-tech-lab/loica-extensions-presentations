@@ -64,12 +64,22 @@ test("print document inlines resolved images and drops the rest", () => {
   expect(WEASYPRINT_ARGS).toContain("data");
 });
 
-// Loica registers extensions on the global `marked` (footnotes add a token).
+// Loica registers extensions on the global `marked`. Like marked-footnote,
+// this one adds a token of its own to every document.
 test("is unaffected by extensions on the global marked", () => {
-  marked.use({ hooks: { processAllTokens: (tokens) => {
-    tokens.unshift({ type: "html", raw: "<section></section>", text: "<section></section>", block: true, pre: false });
-    return tokens;
-  } } });
+  marked.use({ extensions: [{
+    name: "probe",
+    level: "block",
+    tokenizer() {
+      const tokens = this.lexer.tokens as typeof this.lexer.tokens & { probed?: boolean };
+      if (!tokens.probed) {
+        tokens.probed = true;
+        tokens.push({ type: "probe", raw: "" });
+      }
+      return undefined;
+    },
+    renderer: () => "",
+  }] });
   expect(one("# A").layout).toBe("cover");
 });
 
