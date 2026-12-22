@@ -184,3 +184,21 @@ function buildSlide(chunk: string, theme: Theme): Slide {
 export function buildSlides(markdown: string, theme: Theme): Slide[] {
   return splitSlides(markdown).map((chunk) => buildSlide(chunk, theme));
 }
+
+/** Standalone HTML for the PDF: one 960x540 page per slide, no notes. */
+export function printDocument(slides: Slide[], css: string, title: string): string {
+  const safeTitle = title.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const pages = slides.map((slide) => slide.html).join("\n");
+
+  return `<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<title>${safeTitle}</title>
+<style>
+${css}
+@page { size: 960px 540px; margin: 0; }
+html, body { margin: 0; padding: 0; }
+.lp-slide { overflow: hidden; }
+.lp-slide + .lp-slide { break-before: page; }
+</style></head>
+<body>${pages}</body></html>`;
+}

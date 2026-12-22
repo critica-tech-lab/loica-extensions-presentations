@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { buildSlides, splitSlides, themeFor } from "./slides";
+import { buildSlides, printDocument, splitSlides, themeFor } from "./slides";
+
+test("print document: one page per slide, escaped title, no notes", () => {
+  const doc = printDocument(buildSlides("# A\n\nhidden\n\n---\n\n# B", "light"), ".x{}", "</title><b>");
+  expect(doc).toContain("&lt;/title&gt;");
+  expect(doc).toContain("size: 960px 540px");
+  expect(doc.match(/class="lp-slide /g)).toHaveLength(2);
+  expect(doc).not.toContain("hidden</p>");
+});
 
 const one = (md: string) => buildSlides(md, "light")[0];
 

@@ -14,8 +14,8 @@
   --lp-mono: "Geist Mono", "IBM Plex Mono", monospace;
 
   box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
+  /* Block by default: weasyprint spreads free space between column flex items. */
+  display: block;
   width: 960px;
   height: 540px;
   padding: 64px 80px;
@@ -135,10 +135,12 @@
 
 /* ─── Layouts ─── */
 
-/* Auto margins center the block and, unlike justify-content, never push the
-   title out of reach when it overflows. */
-.lp-slide--cover > :first-child { margin-top: auto; }
-.lp-slide--cover > :last-child { margin-bottom: auto; }
+/* Grid, not flex: weasyprint inflates the gaps in centered column flex. */
+.lp-slide--cover {
+  display: grid;
+  align-content: center;
+}
+.lp-slide--cover > :last-child { margin-bottom: 0; }
 
 .lp-slide--image { padding: 0; }
 .lp-slide--image p { margin: 0; }
@@ -163,6 +165,6 @@
 .lp-slide--gallery p { flex: 1; min-width: 0; margin: 0; }
 .lp-slide--gallery img { min-width: 0; object-fit: contain; }
 
-.lp-slide--split { flex-direction: row; gap: 48px; }
+.lp-slide--split { display: flex; flex-direction: row; gap: 48px; }
 .lp-slide--split .lp-text,
 .lp-slide--split .lp-media { flex: 1; min-width: 0; }
